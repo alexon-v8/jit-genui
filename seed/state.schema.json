@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reactive Portfolio State",
+  "type": "object",
+  "properties": {
+    "theme": {
+      "type": "string",
+      "enum": ["light", "dark"],
+      "default": "light"
+    },
+    "activeFilter": {
+      "type": "string",
+      "enum": ["all", "runtime", "security", "local-first", "performance", "tooling", "design-systems"],
+      "default": "all"
+    },
+    "selectedProject": {
+      "type": "string",
+      "default": ""
+    },
+    "compactMode": {
+      "type": "boolean",
+      "default": false
+    },
+    "visitorPersona": {
+      "type": "string",
+      "enum": ["engineer", "recruiter", "designer", "reader"],
+      "default": "engineer"
+    },
+    "lastCopiedEmail": {
+      "type": "string",
+      "default": ""
+    }
+  }
+}

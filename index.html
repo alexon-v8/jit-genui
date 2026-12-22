@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aarav Nair — Systems &amp; Interface Engineer | JIT-genUI</title>
+  <meta name="description" content="Zero-build, local-first generative UI developer portfolio powered by JIT-genUI.">
+  <meta name="color-scheme" content="light dark">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #f8f7f4;
+      color: #141413;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      html, body { background: #111214; color: #f0efe9; }
+    }
+    #jit-cover,
+    #jit-stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+      transition: opacity 280ms ease;
+    }
+    #jit-cover {
+      z-index: 2;
+      opacity: 1;
+      pointer-events: auto;
+      background: inherit;
+    }
+    #jit-cover.is-hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    #jit-stage {
+      z-index: 1;
+      opacity: 0;
+      pointer-events: none;
+      background: inherit;
+    }
+    #jit-stage.is-ready {
+      z-index: 3;
+      opacity: 1;
+      pointer-events: auto;
+    }
+    #jit-status {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 10;
+      max-width: min(360px, calc(100vw - 32px));
+      padding: 8px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      line-height: 1.4;
+      background: rgba(20, 20, 19, 0.88);
+      color: #f8f7f4;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+      pointer-events: none;
+    }
+    #jit-status[hidden] { display: none; }
+    .jit-noscript {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: #f8f7f4;
+      color: #141413;
+      text-align: center;
+    }
+    .jit-noscript a {
+      color: #0f6e66;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <iframe id="jit-cover" src="./seed/cover.html" title="Loading portfolio"></iframe>
+  <iframe id="jit-stage" title="JIT-genUI Portfolio" sandbox="allow-scripts"></iframe>
+  <div id="jit-status" aria-live="polite" hidden></div>
+  <noscript>
+    <div class="jit-noscript">
+      <p>JavaScript is disabled. Open the <a href="./seed/fallback.html">static portfolio view</a>.</p>
+    </div>
+  </noscript>
+  <script type="module" src="./dev/runtime/morph.js"></script>
+</body>
+</html>

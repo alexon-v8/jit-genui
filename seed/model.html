@@ -1,0 +1,48 @@
+<div class="shell" data-shell="portfolio">
+  <header class="topbar" aria-label="Portfolio controls">
+    <a class="brand" href="#hero">AN</a>
+    <nav class="topbar-nav" aria-label="Sections">
+      <a href="#projects">Work</a>
+      <a href="#deep-dive">Architecture</a>
+      <a href="#footer">Contact</a>
+    </nav>
+    <div class="topbar-actions">
+      <span class="state-pill" aria-live="polite">
+        <span data-bind="theme">light</span>
+      </span>
+      <button type="button" class="btn btn-ghost" data-tool="toggle_compact">Compact</button>
+      <button type="button" class="btn btn-ghost" data-tool="set_theme">Theme</button>
+    </div>
+  </header>
+
+  <main class="page">
+    <section id="hero" class="slot slot-hero" data-morph-slot="hero" aria-label="Introduction">
+      <p class="eyebrow">Systems &amp; Interface Engineer</p>
+      <h1>Aarav Nair</h1>
+      <p class="lead">Local-first runtimes, sandboxed web interfaces, and zero-build tools.</p>
+    </section>
+
+    <section id="projects" class="slot slot-projects" data-morph-slot="projects" aria-label="Selected Work">
+      <div class="section-head">
+        <h2>Selected Work</h2>
+        <span class="filter-indicator">Filter: <strong data-bind="activeFilter">all</strong></span>
+      </div>
+      <div class="filter-bar" role="group" aria-label="Filter projects by tag">
+        <button type="button" class="chip is-active" data-tool="filter_projects" data-tool-payload="all" data-filter="all">All</button>
+        <button type="button" class="chip" data-tool="filter_projects" data-tool-payload="runtime" data-filter="runtime">runtime</button>
+        <button type="button" class="chip" data-tool="filter_projects" data-tool-payload="security" data-filter="security">security</button>
+        <button type="button" class="chip" data-tool="filter_projects" data-tool-payload="local-first" data-filter="local-first">local-first</button>
+        <button type="button" class="chip" data-tool="filter_projects" data-tool-payload="performance" data-filter="performance">performance</button>
+      </div>
+    </section>
+
+    <section id="deep-dive" class="slot slot-deep-dive" data-morph-slot="deep-dive" aria-label="Architecture Note">
+      <h2>Local-First Generative UI</h2>
+      <p>Instant static cover paired with a sandboxed, contract-validated runtime that operates offline by default.</p>
+    </section>
+  </main>
+
+  <footer id="footer" class="slot slot-footer" data-morph-slot="footer" aria-label="Contact and links">
+    <p>Built zero-build and local-first with JIT-genUI.</p>
+  </footer>
+</div>

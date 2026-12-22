@@ -1,0 +1,36 @@
+{
+  "tools": {
+    "set_theme": {
+      "description": "Switch between light and dark color themes.",
+      "params": {
+        "theme": { "type": "string", "enum": ["light", "dark"] }
+      }
+    },
+    "filter_projects": {
+      "description": "Filter the featured projects grid by tag or show all.",
+      "params": {
+        "filter": { "type": "string" }
+      }
+    },
+    "select_project": {
+      "description": "Highlight or focus a specific project by id.",
+      "params": {
+        "id": { "type": "string" }
+      }
+    },
+    "copy_email": {
+      "description": "Copy the portfolio contact email to the clipboard.",
+      "params": {
+        "email": { "type": "string" }
+      }
+    },
+    "toggle_compact": {
+      "description": "Toggle compact editorial spacing mode.",
+      "params": {}
+    },
+    "reset_state": {
+      "description": "Reset interactive state back to schema defaults.",
+      "params": {}
+    }
+  }
+}

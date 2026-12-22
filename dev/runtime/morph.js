@@ -1,0 +1,1350 @@
+/**
+ * JIT-genUI Runtime — Core Morph Engine & Deterministic Offline Compiler
+ * Zero dependencies, zero build step, vanilla ES2022 module.
+ */
+
+import { mountSandboxed, sanitizeUrl } from './sandbox.js';
+import { validateWithRepair } from './validator.js';
+import { createStore, createCache, computeContentHash } from './store.js';
+
+const SLOT_NAMES = ['hero', 'projects', 'deep-dive', 'footer'];
+
+const DEFAULT_TOKENS_CSS = `
+:root {
+  color-scheme: light dark;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --bg: #f8f9fb;
+  --surface: #ffffff;
+  --surface-subtle: #f1f3f7;
+  --text: #111827;
+  --text-muted: #4b5563;
+  --border: #e5e7eb;
+  --accent: #2563eb;
+  --accent-soft: #eff6ff;
+  --accent-text: #1d4ed8;
+  --radius: 14px;
+  --radius-sm: 8px;
+  --space-unit: 1rem;
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.04);
+}
+[data-state-theme="dark"] {
+  --bg: #0b0f17;
+  --surface: #111827;
+  --surface-subtle: #1f2937;
+  --text: #f3f4f6;
+  --text-muted: #9ca3af;
+  --border: #263042;
+  --accent: #60a5fa;
+  --accent-soft: rgba(96, 165, 250, 0.14);
+  --accent-text: #93c5fd;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+[data-state-compact="true"] {
+  --space-unit: 0.7rem;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+body {
+  padding: calc(var(--space-unit) * 1.5) var(--space-unit) calc(var(--space-unit) * 3);
+}
+.jit-shell, main {
+  max-width: 980px;
+  margin: 0 auto;
+  display: grid;
+  gap: calc(var(--space-unit) * 1.75);
+}
+[data-morph-slot] {
+  display: block;
+}
+.jit-card, .project-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: calc(var(--space-unit) * 1.35);
+  box-shadow: var(--shadow);
+}
+.jit-hero {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: calc(var(--space-unit) * 1.75);
+  box-shadow: var(--shadow);
+}
+.jit-hero h1 {
+  margin: 0.35rem 0 0.5rem;
+  font-size: clamp(1.75rem, 3.8vw, 2.5rem);
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+.jit-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent-text);
+  margin: 0;
+}
+.jit-lead {
+  font-size: 1.05rem;
+  color: var(--text-muted);
+  margin: 0 0 1rem;
+  max-width: 65ch;
+}
+.jit-actions, .filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.85rem;
+}
+button, .jit-btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 500;
+  padding: 0.42rem 0.82rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+button:hover, .jit-btn:hover {
+  border-color: var(--accent);
+}
+button.is-active, button[aria-pressed="true"], .filter-btn.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.jit-grid, .projects-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-unit);
+  margin-top: var(--space-unit);
+}
+.project-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.project-card[hidden] { display: none !important; }
+.project-card h3 {
+  margin: 0;
+  font-size: 1.08rem;
+  letter-spacing: -0.01em;
+}
+.project-card p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+.project-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: auto;
+  padding-top: 0.35rem;
+}
+.tag {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+.jit-deep-dive h2, .jit-section-head h2 {
+  margin: 0 0 0.4rem;
+  font-size: 1.25rem;
+  letter-spacing: -0.015em;
+}
+.jit-deep-dive p, .jit-md p {
+  margin: 0.5rem 0;
+  color: var(--text-muted);
+}
+.jit-md ul {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+  color: var(--text-muted);
+}
+.jit-md code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: var(--surface-subtle);
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+}
+.jit-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding-top: var(--space-unit);
+  border-top: 1px solid var(--border);
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+a {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+a:hover { text-decoration: underline; }
+.jit-status-pill {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-muted);
+}
+`;
+
+export const BEGINNER_DEFAULTS = Object.freeze({
+  tokens: DEFAULT_TOKENS_CSS,
+  meta: Object.freeze({
+    title: 'JIT-genUI Portfolio',
+    description: 'Local-first adaptive generative UI built with zero dependencies.',
+    author: 'Developer',
+    version: '1.0.0',
+    license: 'MIT',
+    defaultTheme: 'light',
+  }),
+  contextSchema: Object.freeze({
+    type: 'object',
+    properties: {
+      theme: { type: 'string', enum: ['light', 'dark'] },
+      density: { type: 'string', enum: ['comfortable', 'compact'] },
+      lang: { type: 'string' },
+      viewport: { type: 'string' },
+      activeModelId: { type: 'string' },
+      persona: { type: 'string' },
+    },
+  }),
+  guardrails: Object.freeze({
+    disallowedPatterns: ['<script', 'javascript:', 'vbscript:', 'onerror=', 'onload='],
+    maxTextLength: 4000,
+    allowedProtocols: ['https:', 'mailto:', 'relative'],
+  }),
+  contract: Object.freeze({
+    slots: {
+      hero: {
+        mustContain: ['h1'],
+        maxNodes: 80,
+        maxBytes: 24000,
+        forbidPatterns: ['<script', 'javascript:', 'onerror='],
+        requireVerifiedAssets: false,
+      },
+      projects: {
+        mustContain: ['article'],
+        maxNodes: 200,
+        maxBytes: 48000,
+        forbidPatterns: ['<script', 'javascript:', 'onerror='],
+        requireVerifiedAssets: false,
+      },
+      'deep-dive': {
+        mustContain: ['h2'],
+        maxNodes: 150,
+        maxBytes: 36000,
+        forbidPatterns: ['<script', 'javascript:', 'onerror='],
+        requireVerifiedAssets: false,
+      },
+      footer: {
+        mustContain: ['footer'],
+        maxNodes: 80,
+        maxBytes: 16000,
+        forbidPatterns: ['<script', 'javascript:', 'onerror='],
+        requireVerifiedAssets: false,
+      },
+    },
+  }),
+  stateSchema: Object.freeze({
+    properties: {
+      theme: { type: 'string', default: 'light', enum: ['light', 'dark'] },
+      activeFilter: { type: 'string', default: 'all' },
+      selectedProject: { type: 'string', default: '' },
+      compactMode: { type: 'boolean', default: false },
+      visitorPersona: { type: 'string', default: 'reader' },
+      lastCopiedEmail: { type: 'string', default: '' },
+    },
+  }),
+  budget: Object.freeze({
+    respectSaveData: true,
+    minDeviceMemoryGB: 2,
+    minHardwareConcurrency: 2,
+    maxCompileMs: 1500,
+    cacheTtlMs: 86400000,
+  }),
+  i18n: Object.freeze({
+    defaultLocale: 'en',
+    locales: {
+      en: {
+        projectsHeading: 'Selected Projects',
+        filterAll: 'All',
+        deepDiveHeading: 'Technical Deep Dive',
+        toggleTheme: 'Toggle Theme',
+        toggleCompact: 'Compact Mode',
+        copyEmail: 'Copy Email',
+        resetState: 'Reset',
+        viewProject: 'Inspect',
+      },
+    },
+  }),
+  tools: Object.freeze({
+    tools: {
+      set_theme: { description: 'Switch light or dark theme' },
+      filter_projects: { description: 'Filter projects by tag' },
+      select_project: { description: 'Select a project for details' },
+      copy_email: { description: 'Copy contact email to clipboard' },
+      toggle_compact: { description: 'Toggle compact layout density' },
+      reset_state: { description: 'Reset interactive state to defaults' },
+    },
+  }),
+  data: Object.freeze({}),
+  assets: Object.freeze({ assets: [] }),
+});
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function escapeAttr(value) {
+  return escapeHtml(value).replace(/`/g, '&#96;');
+}
+
+function hasControlChars(str) {
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+/**
+ * Resolves a relative asset path against baseUrl, accepts remote https:// URLs,
+ * and rejects javascript:, vbscript:, data:, and remote http: URLs cleanly.
+ */
+export function resolveAssetUrl(pathOrUrl, baseUrl) {
+  if (typeof pathOrUrl !== 'string') return '';
+  const trimmed = pathOrUrl.trim();
+  if (!trimmed || hasControlChars(trimmed)) return '';
+
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('javascript:') || lower.startsWith('vbscript:') || lower.startsWith('data:')) {
+    return '';
+  }
+
+  // Reject explicit insecure remote http:// URLs.
+  if (lower.startsWith('http://')) {
+    return '';
+  }
+
+  if (lower.startsWith('https://')) {
+    try {
+      const parsed = new URL(trimmed);
+      return parsed.protocol === 'https:' ? parsed.href : '';
+    } catch {
+      return '';
+    }
+  }
+
+  const effectiveBase = baseUrl || (typeof globalThis.location?.href === 'string' ? globalThis.location.href : '');
+  if (!effectiveBase) {
+    // Allow clean relative paths when no baseUrl is provided (e.g. unit tests / offline mode).
+    return trimmed.startsWith('//') ? '' : trimmed;
+  }
+
+  if (trimmed.startsWith('//')) {
+    return '';
+  }
+
+  try {
+    const baseParsed = new URL(effectiveBase);
+    const resolved = new URL(trimmed, baseParsed);
+    if (resolved.protocol === 'https:') {
+      return resolved.href;
+    }
+    if (resolved.protocol === 'http:') {
+      const isSameOrigin = resolved.origin === baseParsed.origin;
+      const isLocal =
+        resolved.hostname === 'localhost' ||
+        resolved.hostname === '127.0.0.1' ||
+        resolved.hostname === '[::1]';
+      return isSameOrigin || isLocal ? resolved.href : '';
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Fetches a resource with an AbortController timeout and graceful null return
+ * on 404, CORS, timeout, or network failure.
+ */
+export async function fetchWithFallback(url, { timeoutMs = 4000, as = 'json' } = {}) {
+  if (!url || typeof url !== 'string') return null;
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timer = null;
+
+  if (controller && timeoutMs > 0) {
+    timer = setTimeout(() => {
+      try {
+        controller.abort();
+      } catch {
+        // Ignore abort errors
+      }
+    }, timeoutMs);
+  }
+
+  try {
+    const response = await fetch(url, {
+      signal: controller?.signal,
+      credentials: 'same-origin',
+    });
+    if (!response || !response.ok) return null;
+    if (as === 'text') return await response.text();
+    return await response.json();
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+/**
+ * Strictly parses ?seed=<https-url> and ?model=<hf-repo-or-url> from query string.
+ * Never returns raw HTML or unsafe URL schemes.
+ */
+export function parseQueryConfig(search = typeof globalThis.location?.search === 'string' ? globalThis.location.search : '') {
+  const params = new URLSearchParams(String(search ?? ''));
+  let seedUrl = null;
+  let modelId = null;
+
+  const rawSeed = params.get('seed');
+  if (rawSeed) {
+    const trimmed = rawSeed.trim();
+    if (!hasControlChars(trimmed) && trimmed.toLowerCase().startsWith('https://')) {
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === 'https:') {
+          seedUrl = parsed.href;
+        }
+      } catch {
+        seedUrl = null;
+      }
+    }
+  }
+
+  const rawModel = params.get('model');
+  if (rawModel) {
+    const trimmed = rawModel.trim();
+    if (trimmed && !hasControlChars(trimmed) && trimmed.length <= 200) {
+      if (trimmed.toLowerCase().startsWith('https://')) {
+        try {
+          const parsed = new URL(trimmed);
+          if (parsed.protocol === 'https:') {
+            modelId = parsed.href;
+          }
+        } catch {
+          modelId = null;
+        }
+      } else if (/^[a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9._-]+)?$/.test(trimmed)) {
+        // Safe HF repo identifier or model slug (e.g. "owner/model-name" or "offline-deterministic-v1")
+        modelId = trimmed;
+      }
+    }
+  }
+
+  return { seedUrl, modelId };
+}
+
+/**
+ * Evaluates device/network budget constraints and reports whether to degrade gracefully.
+ */
+export function evaluateBudget(budget = {}) {
+  const reasons = [];
+  const nav = typeof globalThis.navigator !== 'undefined' ? globalThis.navigator : null;
+
+  if (nav) {
+    if (budget.respectSaveData !== false && nav.connection?.saveData === true) {
+      reasons.push('save-data-enabled');
+    }
+
+    const minMem = typeof budget.minDeviceMemoryGB === 'number' ? budget.minDeviceMemoryGB : 2;
+    if (typeof nav.deviceMemory === 'number' && nav.deviceMemory < minMem) {
+      reasons.push(`low-device-memory:${nav.deviceMemory}GB<${minMem}GB`);
+    }
+
+    const minCores = typeof budget.minHardwareConcurrency === 'number' ? budget.minHardwareConcurrency : 2;
+    if (typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency < minCores) {
+      reasons.push(`low-hardware-concurrency:${nav.hardwareConcurrency}<${minCores}`);
+    }
+  }
+
+  return { degraded: reasons.length > 0, reasons };
+}
+
+function formatInlineMarkdown(text) {
+  // First escape ALL raw HTML so injected <script> or <img onerror=...> payloads
+  // are neutralized before any safe inline Markdown formatting is applied.
+  let out = escapeHtml(text);
+
+  // Inline links: [label](url)
+  out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, rawUrl) => {
+    const unescapedUrl = rawUrl
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'");
+    const safe = sanitizeUrl(unescapedUrl);
+    if (!safe) return label;
+    return `<a href="${escapeAttr(safe)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+  });
+
+  // Inline code: `code`
+  out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
+
+  // Bold: **text**
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+
+  // Italic: *text*
+  out = out.replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
+
+  return out;
+}
+
+function parseMarkdownToHtml(md) {
+  if (!md || typeof md !== 'string') return '';
+  const lines = md.replace(/\r\n/g, '\n').split('\n');
+  const html = [];
+  let inList = false;
+
+  const closeList = () => {
+    if (inList) {
+      html.push('</ul>');
+      inList = false;
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      closeList();
+      continue;
+    }
+
+    const headingMatch = line.match(/^(#{1,4})\s+(.*)$/);
+    if (headingMatch) {
+      closeList();
+      const level = headingMatch[1].length;
+      html.push(`<h${level}>${formatInlineMarkdown(headingMatch[2])}</h${level}>`);
+      continue;
+    }
+
+    const listMatch = line.match(/^[-*]\s+(.*)$/);
+    if (listMatch) {
+      if (!inList) {
+        html.push('<ul>');
+        inList = true;
+      }
+      html.push(`<li>${formatInlineMarkdown(listMatch[1])}</li>`);
+      continue;
+    }
+
+    closeList();
+    html.push(`<p>${formatInlineMarkdown(line)}</p>`);
+  }
+
+  closeList();
+  return html.join('\n');
+}
+
+function parseMarkdownSections(md) {
+  const sections = [];
+  let current = { heading: '', level: 0, bodyLines: [] };
+
+  const lines = String(md ?? '').replace(/\r\n/g, '\n').split('\n');
+  for (const line of lines) {
+    const match = line.match(/^(#{1,3})\s+(.*)$/);
+    if (match) {
+      if (current.heading || current.bodyLines.some((l) => l.trim())) {
+        sections.push({
+          ...current,
+          body: current.bodyLines.join('\n').trim(),
+        });
+      }
+      current = {
+        heading: match[2].trim(),
+        level: match[1].length,
+        bodyLines: [],
+      };
+    } else {
+      current.bodyLines.push(line);
+    }
+  }
+
+  if (current.heading || current.bodyLines.some((l) => l.trim())) {
+    sections.push({
+      ...current,
+      body: current.bodyLines.join('\n').trim(),
+    });
+  }
+
+  return sections;
+}
+
+function getLocaleStrings(i18n, context) {
+  const fallback = BEGINNER_DEFAULTS.i18n.locales.en;
+  if (!i18n || typeof i18n !== 'object') return fallback;
+  const lang = String(context?.lang ?? i18n.defaultLocale ?? 'en').slice(0, 2).toLowerCase();
+  const locales = i18n.locales ?? i18n;
+  const picked = locales[lang] ?? locales[i18n.defaultLocale] ?? locales.en ?? {};
+  return { ...fallback, ...picked };
+}
+
+function buildFallbackSlotHtml(slotName, meta = {}) {
+  const title = escapeHtml(meta?.title ?? 'JIT-genUI Portfolio');
+  switch (slotName) {
+    case 'hero':
+      return `<section class="jit-hero"><p class="jit-eyebrow">Offline Safe Fallback</p><h1>${title}</h1><p class="jit-lead">${escapeHtml(meta?.description ?? 'Adaptive interface ready.')}</p></section>`;
+    case 'projects':
+      return `<section class="jit-card"><h2>Projects</h2><div class="projects-grid"><article class="project-card"><h3>Portfolio Archive</h3><p>Project cards are temporarily showing a static fallback.</p></article></div></section>`;
+    case 'deep-dive':
+      return `<section class="jit-card jit-deep-dive"><h2>Technical Deep Dive</h2><p>Local-first deterministic rendering keeps this page readable offline.</p></section>`;
+    case 'footer':
+      return `<footer class="jit-footer"><p>${title}</p><button type="button" data-tool="reset_state">Reset</button></footer>`;
+    default:
+      return `<section class="jit-card"><p>${title}</p></section>`;
+  }
+}
+
+/**
+ * Deterministic offline slot compiler.
+ * Populates hero, projects, deep-dive, and footer from data.json (Full Mode)
+ * or raw/content.md (Beginner Mode). Strictly HTML-escapes all interpolated content.
+ */
+export function compileSlots({
+  modelHtml = '',
+  contentMd = '',
+  data = {},
+  meta = {},
+  i18n = {},
+  context = {},
+  activeModelId = 'offline-deterministic-v1',
+} = {}) {
+  const safeMeta = { ...BEGINNER_DEFAULTS.meta, ...(meta && typeof meta === 'object' ? meta : {}) };
+  const strings = getLocaleStrings(i18n, context);
+  const hasStructuredData =
+    data &&
+    typeof data === 'object' &&
+    (data.profile || (Array.isArray(data.projects) && data.projects.length > 0) || data.deepDive);
+
+  const mdSections = parseMarkdownSections(contentMd);
+  const modelLabel = escapeHtml(activeModelId || 'offline-deterministic-v1');
+
+  // --- HERO ---
+  const profile = data?.profile ?? {};
+  const heroHeading = profile.name || mdSections.find((s) => s.level === 1)?.heading || safeMeta.title;
+  const heroTagline =
+    profile.tagline ||
+    profile.role ||
+    safeMeta.description ||
+    mdSections.find((s) => s.level === 1)?.body.split('\n')[0] ||
+    '';
+  const heroBio =
+    profile.bio ||
+    (hasStructuredData ? '' : mdSections.find((s) => s.level === 1)?.body || '');
+  const email = profile.email || '';
+
+  const heroHtml = [
+    `<section class="jit-hero">`,
+    `  <p class="jit-eyebrow">${escapeHtml(profile.location || 'Local-First Adaptive UI')} · ${modelLabel}</p>`,
+    `  <h1>${escapeHtml(heroHeading)}</h1>`,
+    heroTagline ? `  <p class="jit-lead">${formatInlineMarkdown(heroTagline)}</p>` : '',
+    heroBio && heroBio !== heroTagline
+      ? `  <div class="jit-md">${parseMarkdownToHtml(heroBio)}</div>`
+      : '',
+    `  <div class="jit-actions">`,
+    `    <button type="button" data-tool="set_theme">${escapeHtml(strings.toggleTheme)}</button>`,
+    `    <button type="button" data-tool="toggle_compact">${escapeHtml(strings.toggleCompact)}</button>`,
+    email
+      ? `    <button type="button" data-tool="copy_email" data-tool-payload="${escapeAttr(JSON.stringify({ email }))}">${escapeHtml(strings.copyEmail)}</button>`
+      : '',
+    `    <button type="button" data-tool="reset_state">${escapeHtml(strings.resetState)}</button>`,
+    `    <span class="jit-status-pill">Theme: <span data-bind="theme">${escapeHtml(context?.theme || safeMeta.defaultTheme || 'light')}</span></span>`,
+    `  </div>`,
+    `</section>`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  // --- PROJECTS ---
+  let projects = [];
+  if (Array.isArray(data?.projects) && data.projects.length > 0) {
+    projects = data.projects;
+  } else {
+    // Derive project cards from Markdown sections in 4-file Beginner Mode.
+    const candidateSections = mdSections.filter((s) => s.level >= 2 && s.body);
+    projects = candidateSections.slice(0, 4).map((sec, idx) => ({
+      id: `md-${idx + 1}`,
+      title: sec.heading,
+      summary: sec.body.split('\n').slice(0, 2).join(' ').replace(/^[-*]\s+/, ''),
+      tags: ['markdown'],
+      year: '',
+      status: 'note',
+      link: '',
+    }));
+  }
+
+  if (projects.length === 0) {
+    projects = [
+      {
+        id: 'overview',
+        title: safeMeta.title,
+        summary: contentMd ? contentMd.slice(0, 220) : safeMeta.description,
+        tags: ['core'],
+        year: '',
+        status: 'active',
+        link: '',
+      },
+    ];
+  }
+
+  const allTags = Array.from(
+    new Set(
+      projects.flatMap((p) => (Array.isArray(p.tags) ? p.tags.map((t) => String(t).trim()).filter(Boolean) : []))
+    )
+  ).slice(0, 8);
+
+  const filterButtons = [
+    `<button type="button" class="filter-btn is-active" data-tool="filter_projects" data-filter="all" data-tool-payload="${escapeAttr(JSON.stringify({ tag: 'all' }))}">${escapeHtml(strings.filterAll)}</button>`,
+    ...allTags.map(
+      (tag) =>
+        `<button type="button" class="filter-btn" data-tool="filter_projects" data-filter="${escapeAttr(tag.toLowerCase())}" data-tool-payload="${escapeAttr(JSON.stringify({ tag: tag.toLowerCase() }))}">${escapeHtml(tag)}</button>`
+    ),
+  ].join('\n    ');
+
+  const projectCards = projects
+    .map((proj, idx) => {
+      const id = String(proj.id || `project-${idx + 1}`);
+      const tags = Array.isArray(proj.tags) ? proj.tags.map((t) => String(t).trim()).filter(Boolean) : [];
+      const tagsAttr = tags.map((t) => t.toLowerCase()).join(',');
+      const safeLink = proj.link ? sanitizeUrl(String(proj.link)) : '';
+      const highlights = Array.isArray(proj.highlights) ? proj.highlights.slice(0, 3) : [];
+
+      return [
+        `<article class="project-card" data-project-id="${escapeAttr(id)}" data-project-tags="${escapeAttr(tagsAttr)}">`,
+        `  <div class="project-meta"><span>${escapeHtml(proj.year || '')}</span><span>${escapeHtml(proj.status || '')}</span></div>`,
+        `  <h3>${escapeHtml(proj.title || 'Untitled Project')}</h3>`,
+        `  <p>${formatInlineMarkdown(proj.summary || '')}</p>`,
+        highlights.length
+          ? `  <ul>${highlights.map((h) => `<li>${formatInlineMarkdown(h)}</li>`).join('')}</ul>`
+          : '',
+        tags.length
+          ? `  <div class="tag-list">${tags.map((t) => `<span class="tag">${escapeHtml(t)}</span>`).join('')}</div>`
+          : '',
+        `  <div class="jit-actions">`,
+        `    <button type="button" data-tool="select_project" data-tool-payload="${escapeAttr(JSON.stringify({ id }))}">${escapeHtml(strings.viewProject)}</button>`,
+        safeLink
+          ? `    <a href="${escapeAttr(safeLink)}" target="_blank" rel="noopener noreferrer">Open ↗</a>`
+          : '',
+        `  </div>`,
+        `</article>`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    })
+    .join('\n');
+
+  const projectsHtml = [
+    `<section class="jit-section">`,
+    `  <div class="jit-section-head">`,
+    `    <h2>${escapeHtml(strings.projectsHeading)}</h2>`,
+    `    <span class="jit-status-pill">Filter: <span data-bind="activeFilter">all</span></span>`,
+    `  </div>`,
+    `  <div class="filter-bar">`,
+    `    ${filterButtons}`,
+    `  </div>`,
+    `  <div class="projects-grid">`,
+    projectCards,
+    `  </div>`,
+    `</section>`,
+  ].join('\n');
+
+  // --- DEEP DIVE ---
+  const deepDiveData = data?.deepDive;
+  let deepDiveTitle = strings.deepDiveHeading;
+  let deepDiveBodyHtml = '';
+
+  if (deepDiveData && typeof deepDiveData === 'object') {
+    deepDiveTitle = deepDiveData.title || deepDiveTitle;
+    const paragraphs = Array.isArray(deepDiveData.paragraphs)
+      ? deepDiveData.paragraphs
+      : deepDiveData.summary
+        ? [deepDiveData.summary]
+        : [];
+    const bullets = Array.isArray(deepDiveData.points)
+      ? deepDiveData.points
+      : Array.isArray(deepDiveData.principles)
+        ? deepDiveData.principles
+        : [];
+    deepDiveBodyHtml = [
+      ...paragraphs.map((p) => `<p>${formatInlineMarkdown(p)}</p>`),
+      bullets.length ? `<ul>${bullets.map((b) => `<li>${formatInlineMarkdown(b)}</li>`).join('')}</ul>` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  } else if (contentMd) {
+    deepDiveBodyHtml = parseMarkdownToHtml(contentMd);
+  } else {
+    deepDiveBodyHtml = `<p>${escapeHtml(safeMeta.description)}</p>`;
+  }
+
+  const deepDiveHtml = [
+    `<section class="jit-card jit-deep-dive">`,
+    `  <h2>${escapeHtml(deepDiveTitle)}</h2>`,
+    `  <div class="jit-md">${deepDiveBodyHtml}</div>`,
+    `  <p class="jit-eyebrow">Selected project: <span data-bind="selectedProject">—</span></p>`,
+    `</section>`,
+  ].join('\n');
+
+  // --- FOOTER ---
+  const links = Array.isArray(data?.links) ? data.links : [];
+  const linkHtml = links
+    .map((l) => {
+      const safe = sanitizeUrl(String(l?.url ?? l?.href ?? ''));
+      if (!safe) return '';
+      return `<a href="${escapeAttr(safe)}" target="_blank" rel="noopener noreferrer">${escapeHtml(l?.label || safe)}</a>`;
+    })
+    .filter(Boolean)
+    .join(' · ');
+
+  const footerHtml = [
+    `<footer class="jit-footer">`,
+    `  <p>`,
+    `    <strong>${escapeHtml(safeMeta.author || safeMeta.title)}</strong>`,
+    linkHtml ? ` · ${linkHtml}` : '',
+    `  </p>`,
+    `  <div class="jit-actions">`,
+    email
+      ? `    <button type="button" data-tool="copy_email" data-tool-payload="${escapeAttr(JSON.stringify({ email }))}">${escapeHtml(email)}</button>`
+      : '',
+    `    <span class="jit-status-pill" data-bind="lastCopiedEmail"></span>`,
+    `    <button type="button" data-tool="reset_state">${escapeHtml(strings.resetState)}</button>`,
+    `  </div>`,
+    `</footer>`,
+  ].join('\n');
+
+  return {
+    slots: {
+      hero: heroHtml,
+      projects: projectsHtml,
+      'deep-dive': deepDiveHtml,
+      footer: footerHtml,
+    },
+    modelHtml,
+    usedBeginnerFallback: !hasStructuredData,
+  };
+}
+
+function deterministicRepairSlot(slotName, issues, html, contract, meta) {
+  let repaired = String(html ?? '');
+
+  // Strip dangerous tags and inline event handlers
+  repaired = repaired
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
+    .replace(/<object[\s\S]*?<\/object>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript\s*:/gi, '');
+
+  const slotContract = contract?.slots?.[slotName] ?? contract?.[slotName] ?? {};
+  const maxBytes = typeof slotContract.maxBytes === 'number' ? slotContract.maxBytes : 0;
+
+  if (maxBytes > 0 && new TextEncoder().encode(repaired).length > maxBytes) {
+    // Trim excessive inner items cleanly while keeping valid wrapper semantics
+    repaired = repaired.replace(/<li>[\s\S]*?<\/li>/gi, (m, offset) => (offset < maxBytes * 0.6 ? m : ''));
+    if (new TextEncoder().encode(repaired).length > maxBytes) {
+      return buildFallbackSlotHtml(slotName, meta);
+    }
+  }
+
+  if (Array.isArray(slotContract.forbidPatterns)) {
+    for (const pattern of slotContract.forbidPatterns) {
+      try {
+        repaired = repaired.replace(new RegExp(pattern, 'gi'), '');
+      } catch {
+        // Ignore invalid regex in contract
+      }
+    }
+  }
+
+  // If still missing a required node, fall back safely
+  if (issues.some((i) => /maxNodes/i.test(i))) {
+    return buildFallbackSlotHtml(slotName, meta);
+  }
+
+  return repaired;
+}
+
+function injectSlotsIntoModel(modelHtml, compiledSlots) {
+  const defaultSkeleton = `<main class="jit-shell">
+  <div data-morph-slot="hero"></div>
+  <div data-morph-slot="projects"></div>
+  <div data-morph-slot="deep-dive"></div>
+  <div data-morph-slot="footer"></div>
+</main>`;
+
+  let output = modelHtml && typeof modelHtml === 'string' && modelHtml.trim() ? modelHtml : defaultSkeleton;
+
+  for (const slotName of SLOT_NAMES) {
+    const content = compiledSlots[slotName] ?? '';
+    const pattern = new RegExp(
+      `(<([a-z0-9-]+)\\b[^>]*\\bdata-morph-slot=["']${slotName}["'][^>]*>)[\\s\\S]*?(<\\/\\2>)`,
+      'i'
+    );
+    if (pattern.test(output)) {
+      output = output.replace(pattern, `$1\n${content}\n$3`);
+    } else {
+      output += `\n<div data-morph-slot="${slotName}">\n${content}\n</div>`;
+    }
+  }
+
+  return output;
+}
+
+function revealStage(coverEl, stageEl) {
+  if (stageEl) {
+    stageEl.classList.add('is-ready');
+  }
+  if (coverEl) {
+    coverEl.classList.add('is-hidden');
+    coverEl.style.opacity = '0';
+    coverEl.style.pointerEvents = 'none';
+  }
+}
+
+function setStatus(message, isVisible = true) {
+  if (typeof document === 'undefined') return;
+  const el = document.getElementById('jit-status');
+  if (!el) return;
+  el.textContent = message;
+  el.hidden = !isVisible || !message;
+}
+
+async function copyTextSafely(text) {
+  if (!text) return false;
+  try {
+    if (globalThis.navigator?.clipboard?.writeText) {
+      await globalThis.navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below
+  }
+  return false;
+}
+
+function renderInlineFallback(stageEl, coverEl, fallbackUrl, reason) {
+  const safeUrl = sanitizeUrl(fallbackUrl || './seed/fallback.html');
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Fallback</title><style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;max-width:640px;margin:12vh auto;padding:1.5rem;line-height:1.6;color:#111827}a{color:#2563eb}</style></head><body><h1>Portfolio Fallback</h1><p>${escapeHtml(reason || 'The adaptive runtime could not load the seed bundle.')}</p>${safeUrl ? `<p><a href="${escapeAttr(safeUrl)}">Open static fallback page</a></p>` : ''}</body></html>`;
+  if (stageEl) {
+    stageEl.setAttribute('sandbox', 'allow-scripts');
+    stageEl.srcdoc = html;
+  }
+  revealStage(coverEl, stageEl);
+}
+
+/**
+ * Main boot sequence for JIT-genUI.
+ */
+export async function boot(options = {}) {
+  const stageEl = options.stageEl ?? (typeof document !== 'undefined' ? document.getElementById('jit-stage') : null);
+  const coverEl = options.coverEl ?? (typeof document !== 'undefined' ? document.getElementById('jit-cover') : null);
+
+  if (!stageEl) return null;
+
+  const query = parseQueryConfig(options.search);
+  const defaultManifestUrl = resolveAssetUrl('./seed/seed.manifest.json', globalThis.location?.href);
+  const manifestUrl = query.seedUrl || options.manifestUrl || defaultManifestUrl;
+
+  const manifest = await fetchWithFallback(manifestUrl, { as: 'json', timeoutMs: 4500 });
+  if (!manifest || typeof manifest !== 'object') {
+    setStatus('Seed manifest unavailable — showing fallback.');
+    const fallbackUrl = resolveAssetUrl('./seed/fallback.html', manifestUrl);
+    const fallbackHtml = await fetchWithFallback(fallbackUrl, { as: 'text', timeoutMs: 3000 });
+    if (fallbackHtml) {
+      stageEl.setAttribute('sandbox', 'allow-scripts');
+      stageEl.srcdoc = fallbackHtml;
+      revealStage(coverEl, stageEl);
+    } else {
+      renderInlineFallback(stageEl, coverEl, fallbackUrl, 'Unable to fetch seed.manifest.json.');
+    }
+    return null;
+  }
+
+  // Resolve URLs relative to the manifest location
+  const resolveRel = (path) => (path ? resolveAssetUrl(path, manifestUrl) : '');
+  const controls = manifest.controls && typeof manifest.controls === 'object' ? manifest.controls : {};
+  const raw = manifest.raw && typeof manifest.raw === 'object' ? manifest.raw : {};
+
+  // Parallel fetch of required core + optional controls
+  const [
+    providerJson,
+    modelHtmlRaw,
+    contentMdRaw,
+    dataJson,
+    assetsJson,
+    tokensCss,
+    metaJson,
+    contextSchemaJson,
+    guardrailsJson,
+    contractJson,
+    stateSchemaJson,
+    budgetJson,
+    i18nJson,
+    toolsJson,
+  ] = await Promise.all([
+    fetchWithFallback(resolveRel(manifest.provider || './seed/provider.json'), { as: 'json' }),
+    fetchWithFallback(resolveRel(manifest.model || './seed/model.html'), { as: 'text' }),
+    fetchWithFallback(resolveRel(raw.content || './seed/raw/content.md'), { as: 'text' }),
+    raw.data ? fetchWithFallback(resolveRel(raw.data), { as: 'json' }) : Promise.resolve(null),
+    raw.assets ? fetchWithFallback(resolveRel(raw.assets), { as: 'json' }) : Promise.resolve(null),
+    controls.tokens ? fetchWithFallback(resolveRel(controls.tokens), { as: 'text' }) : Promise.resolve(null),
+    controls.meta ? fetchWithFallback(resolveRel(controls.meta), { as: 'json' }) : Promise.resolve(null),
+    controls.contextSchema ? fetchWithFallback(resolveRel(controls.contextSchema), { as: 'json' }) : Promise.resolve(null),
+    controls.guardrails ? fetchWithFallback(resolveRel(controls.guardrails), { as: 'json' }) : Promise.resolve(null),
+    controls.contract ? fetchWithFallback(resolveRel(controls.contract), { as: 'json' }) : Promise.resolve(null),
+    controls.stateSchema ? fetchWithFallback(resolveRel(controls.stateSchema), { as: 'json' }) : Promise.resolve(null),
+    controls.budget ? fetchWithFallback(resolveRel(controls.budget), { as: 'json' }) : Promise.resolve(null),
+    controls.i18n ? fetchWithFallback(resolveRel(controls.i18n), { as: 'json' }) : Promise.resolve(null),
+    controls.tools ? fetchWithFallback(resolveRel(controls.tools), { as: 'json' }) : Promise.resolve(null),
+  ]);
+
+  const optionalPresentCount = [
+    dataJson,
+    tokensCss,
+    metaJson,
+    contractJson,
+    stateSchemaJson,
+    budgetJson,
+    i18nJson,
+    toolsJson,
+  ].filter(Boolean).length;
+
+  const mode = optionalPresentCount >= 4 ? 'full' : 'beginner';
+
+  const provider = providerJson && typeof providerJson === 'object' ? providerJson : {};
+  const modelHtml = typeof modelHtmlRaw === 'string' ? modelHtmlRaw : '';
+  const contentMd = typeof contentMdRaw === 'string' ? contentMdRaw : '';
+  const data = dataJson && typeof dataJson === 'object' ? dataJson : BEGINNER_DEFAULTS.data;
+  const assets = assetsJson && typeof assetsJson === 'object' ? assetsJson : BEGINNER_DEFAULTS.assets;
+  const tokens = typeof tokensCss === 'string' && tokensCss.trim() ? tokensCss : BEGINNER_DEFAULTS.tokens;
+  const meta = metaJson && typeof metaJson === 'object' ? metaJson : BEGINNER_DEFAULTS.meta;
+  const contract = contractJson && typeof contractJson === 'object' ? contractJson : BEGINNER_DEFAULTS.contract;
+  const stateSchema =
+    stateSchemaJson && typeof stateSchemaJson === 'object' ? stateSchemaJson : BEGINNER_DEFAULTS.stateSchema;
+  const budget = budgetJson && typeof budgetJson === 'object' ? budgetJson : BEGINNER_DEFAULTS.budget;
+  const i18n = i18nJson && typeof i18nJson === 'object' ? i18nJson : BEGINNER_DEFAULTS.i18n;
+  const tools = toolsJson && typeof toolsJson === 'object' ? toolsJson : BEGINNER_DEFAULTS.tools;
+  const _contextSchema = contextSchemaJson || BEGINNER_DEFAULTS.contextSchema;
+  const _guardrails = guardrailsJson || BEGINNER_DEFAULTS.guardrails;
+  void _contextSchema;
+  void _guardrails;
+
+  const activeModelId = query.modelId || provider.activeModelId || 'offline-deterministic-v1';
+
+  // Optional hooks.js (same-origin/local only)
+  let hooks = null;
+  if (controls.hooks) {
+    const hooksUrl = resolveRel(controls.hooks);
+    try {
+      const sameOrigin =
+        hooksUrl &&
+        typeof globalThis.location?.origin === 'string' &&
+        new URL(hooksUrl, globalThis.location.href).origin === globalThis.location.origin;
+      if (sameOrigin) {
+        hooks = await import(hooksUrl);
+      }
+    } catch {
+      hooks = null;
+    }
+  }
+
+  const callHook = (name, payload) => {
+    try {
+      if (hooks && typeof hooks[name] === 'function') {
+        return hooks[name](payload);
+      }
+    } catch (err) {
+      try {
+        hooks?.onError?.(err);
+      } catch {
+        // Never let hook errors break boot
+      }
+    }
+    return undefined;
+  };
+
+  callHook('onBoot', { mode, activeModelId, manifestUrl });
+
+  // Evaluate device/network budget
+  const budgetResult = evaluateBudget(budget);
+
+  // Initialize reactive store
+  const initialTheme = meta.defaultTheme === 'dark' ? 'dark' : 'light';
+  const store = createStore(stateSchema, {
+    theme: initialTheme,
+    compactMode: budgetResult.degraded ? true : undefined,
+  });
+
+  const context = {
+    theme: store.get('theme'),
+    density: store.get('compactMode') ? 'compact' : 'comfortable',
+    lang: (typeof globalThis.navigator?.language === 'string' ? globalThis.navigator.language : 'en').slice(0, 2),
+    viewport:
+      typeof globalThis.innerWidth === 'number'
+        ? globalThis.innerWidth < 640
+          ? 'mobile'
+          : 'desktop'
+        : 'desktop',
+    activeModelId,
+    persona: store.get('visitorPersona') || 'reader',
+  };
+
+  // Compute SHA-256 content hash & check cache
+  const cacheTtlMs = typeof budget.cacheTtlMs === 'number' ? budget.cacheTtlMs : 86400000;
+  const cache = createCache({ defaultTtlMs: cacheTtlMs });
+  const cacheKey = await computeContentHash({
+    context,
+    rawSlice: contentMd.slice(0, 4096) + JSON.stringify(data).slice(0, 4096),
+    prompt: activeModelId,
+    activeModelId,
+    variantSeed: manifest.version || '1.0.0',
+  });
+
+  let compiledSlots = null;
+  let cacheHit = false;
+  const cached = await cache.get(cacheKey, { allowStale: true });
+  if (cached && cached.value && typeof cached.value === 'object' && !cached.isStale) {
+    compiledSlots = cached.value;
+    cacheHit = true;
+  }
+
+  callHook('beforeCompile', { context, activeModelId, cacheHit });
+
+  if (!compiledSlots) {
+    const compiled = compileSlots({
+      modelHtml,
+      contentMd,
+      data,
+      meta,
+      i18n,
+      context,
+      activeModelId,
+    });
+    compiledSlots = compiled.slots;
+  }
+
+  // Validate & repair each slot deterministically
+  const validatedSlots = {};
+  const validationReport = {};
+  for (const slotName of SLOT_NAMES) {
+    const rawSlotHtml = compiledSlots[slotName] ?? buildFallbackSlotHtml(slotName, meta);
+    const fallbackHtml = buildFallbackSlotHtml(slotName, meta);
+    const result = validateWithRepair(
+      slotName,
+      rawSlotHtml,
+      contract,
+      assets,
+      (issues, badHtml) => deterministicRepairSlot(slotName, issues, badHtml, contract, meta),
+      fallbackHtml
+    );
+    validatedSlots[slotName] = result.html;
+    validationReport[slotName] = {
+      valid: result.valid,
+      repaired: result.repaired,
+      fellBack: result.fellBack,
+      issues: result.issues,
+    };
+  }
+
+  callHook('afterValidate', { validationReport });
+
+  // Cache validated compiled slots
+  if (!cacheHit) {
+    await cache.set(cacheKey, validatedSlots, cacheTtlMs);
+  }
+
+  const combinedBody = injectSlotsIntoModel(modelHtml, validatedSlots);
+
+  let strippedCount = 0;
+  let mounted = null;
+  let revealed = false;
+
+  const revealOnce = () => {
+    if (revealed) return;
+    revealed = true;
+    revealStage(coverEl, stageEl);
+  };
+
+  // Safety timeout so cover never hangs if iframe ready event is delayed
+  const safetyTimer = setTimeout(revealOnce, 1200);
+
+  callHook('beforeMount', { activeModelId, mode });
+
+  mounted = mountSandboxed(stageEl, combinedBody, {
+    css: tokens,
+    title: meta.title || 'JIT-genUI Portfolio',
+    tools,
+    state: store.getAll(),
+    onSecurityReport(stripped) {
+      strippedCount = Array.isArray(stripped) ? stripped.length : 0;
+    },
+    onReady() {
+      clearTimeout(safetyTimer);
+      revealOnce();
+    },
+    onStateChange(key, value) {
+      store.set(key, value);
+    },
+    async onToolAction(tool, payload) {
+      callHook('onToolAction', { tool, payload });
+
+      switch (tool) {
+        case 'set_theme': {
+          const requested =
+            payload && typeof payload === 'object' ? payload.theme : typeof payload === 'string' ? payload : null;
+          const next = requested === 'light' || requested === 'dark'
+            ? requested
+            : store.get('theme') === 'dark'
+              ? 'light'
+              : 'dark';
+          store.set('theme', next);
+          break;
+        }
+        case 'filter_projects': {
+          const tag =
+            payload && typeof payload === 'object'
+              ? payload.tag || payload.filter || 'all'
+              : typeof payload === 'string'
+                ? payload
+                : 'all';
+          store.set('activeFilter', String(tag).toLowerCase());
+          break;
+        }
+        case 'select_project': {
+          const id =
+            payload && typeof payload === 'object'
+              ? payload.id || ''
+              : typeof payload === 'string'
+                ? payload
+                : '';
+          store.set('selectedProject', String(id));
+          break;
+        }
+        case 'copy_email': {
+          const emailAddr =
+            (payload && typeof payload === 'object' ? payload.email : typeof payload === 'string' ? payload : '') ||
+            data?.profile?.email ||
+            '';
+          if (emailAddr) {
+            await copyTextSafely(emailAddr);
+            store.set('lastCopiedEmail', `Copied: ${emailAddr}`);
+          }
+          break;
+        }
+        case 'toggle_compact': {
+          store.set('compactMode', !store.get('compactMode'));
+          break;
+        }
+        case 'reset_state': {
+          store.reset();
+          break;
+        }
+        default:
+          break;
+      }
+    },
+  });
+
+  const updateDiagnostics = () => {
+    if (typeof window !== 'undefined') {
+      window.__JIT_GENUI__ = {
+        mode,
+        activeModelId,
+        cacheKey,
+        cacheHit,
+        budget: budgetResult,
+        state: store.getAll(),
+        strippedCount,
+        validationReport,
+      };
+    }
+  };
+
+  store.subscribe((nextState) => {
+    mounted?.updateState(nextState);
+    updateDiagnostics();
+  });
+
+  updateDiagnostics();
+  if (budgetResult.degraded) {
+    setStatus(`Lite mode (${budgetResult.reasons.join(', ')})`);
+  }
+
+  return {
+    mode,
+    activeModelId,
+    cacheKey,
+    budget: budgetResult,
+    store,
+    mounted,
+    validationReport,
+    strippedCount,
+  };
+}
+
+// Auto-boot when loaded in a browser page with #jit-stage
+if (typeof document !== 'undefined') {
+  const tryAutoBoot = () => {
+    if (document.getElementById('jit-stage')) {
+      boot().catch(() => {
+        setStatus('Runtime failed to initialize.');
+      });
+    }
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', tryAutoBoot, { once: true });
+  } else {
+    tryAutoBoot();
+  }
+}

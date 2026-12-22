@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Visitor Context",
+  "type": "object",
+  "properties": {
+    "theme": {
+      "type": "string",
+      "enum": ["light", "dark"],
+      "default": "light"
+    },
+    "density": {
+      "type": "string",
+      "enum": ["comfortable", "compact"],
+      "default": "comfortable"
+    },
+    "lang": {
+      "type": "string",
+      "enum": ["en", "es"],
+      "default": "en"
+    },
+    "viewport": {
+      "type": "object",
+      "properties": {
+        "width": { "type": "number", "minimum": 0 },
+        "height": { "type": "number", "minimum": 0 }
+      },
+      "default": { "width": 1280, "height": 720 }
+    },
+    "activeModelId": {
+      "type": "string",
+      "default": "offline-deterministic-v1"
+    },
+    "persona": {
+      "type": "string",
+      "enum": ["engineer", "recruiter", "designer", "reader"],
+      "default": "engineer"
+    }
+  },
+  "additionalProperties": true
+}

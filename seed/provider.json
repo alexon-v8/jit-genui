@@ -1,0 +1,10 @@
+{
+  "engine": "deterministic-offline",
+  "activeModelId": "offline-deterministic-v1",
+  "hfRepo": "jit-genui/portfolio-compiler-tiny-q4",
+  "fallbackMode": "deterministic",
+  "maxTokens": 1200,
+  "temperature": 0,
+  "streaming": false,
+  "description": "Zero-dependency offline deterministic compiler. Can be overridden at runtime with ?model=<hf-repo-or-url> when a compatible local or remote compiler backend is enabled."
+}
