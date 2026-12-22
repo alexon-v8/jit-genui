@@ -1,0 +1,21 @@
+{
+  "version": "1.0.0",
+  "name": "resilience",
+  "cases": [
+    {
+      "id": "inference-timeout-fallback",
+      "label": "Inference timeout -> static-fallback",
+      "timeoutMs": 50
+    },
+    {
+      "id": "corrupt-html-repair-and-fallback",
+      "label": "Corrupt unclosed HTML -> single repair pass + static fallback",
+      "corruptHtml": "<section><div><span>Unclosed corrupt fragment"
+    },
+    {
+      "id": "offline-no-webgpu-deterministic",
+      "label": "Offline / no-WebGPU -> local-deterministic downgrade",
+      "hfRef": "example-org/offline-model"
+    }
+  ]
+}

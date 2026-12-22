@@ -1,0 +1,19 @@
+{
+  "version": "1.0.0",
+  "manifestPath": "./seed/seed.manifest.json",
+  "scanDirs": [
+    "seed",
+    "dev/agents",
+    "dev/specs",
+    "dev/AIs"
+  ],
+  "thresholds": {
+    "maxFailCount": 0,
+    "coherenceMaxTokens": 50
+  },
+  "allowedModelHosts": [
+    "huggingface.co",
+    "localhost",
+    "127.0.0.1"
+  ]
+}

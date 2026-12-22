@@ -1,0 +1,42 @@
+{
+  "version": "1.0.0",
+  "name": "personas",
+  "cases": [
+    {
+      "id": "desktop-engineer-dark",
+      "label": "Desktop Engineer Dark Mode",
+      "context": { "theme": "dark", "viewport": "desktop", "persona": "engineer", "lang": "en" },
+      "navigator": { "saveData": false, "deviceMemory": 8, "hardwareConcurrency": 8 },
+      "expectDegraded": false
+    },
+    {
+      "id": "recruiter-desktop",
+      "label": "Recruiter",
+      "context": { "theme": "light", "viewport": "desktop", "persona": "recruiter", "lang": "en" },
+      "navigator": { "saveData": false, "deviceMemory": 8, "hardwareConcurrency": 4 },
+      "expectDegraded": false
+    },
+    {
+      "id": "mobile-save-data",
+      "label": "Mobile Save-Data (<4GB RAM)",
+      "context": { "theme": "light", "viewport": "mobile", "persona": "reader", "lang": "en" },
+      "navigator": { "saveData": true, "deviceMemory": 2, "hardwareConcurrency": 2 },
+      "expectDegraded": true
+    },
+    {
+      "id": "rtl-locale",
+      "label": "RTL Locale",
+      "context": { "theme": "light", "viewport": "desktop", "persona": "reader", "lang": "ar", "dir": "rtl" },
+      "navigator": { "saveData": false, "deviceMemory": 8, "hardwareConcurrency": 4 },
+      "expectDegraded": false
+    },
+    {
+      "id": "hostile-query-params",
+      "label": "Hostile Query Params",
+      "query": "?role=%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E&model=javascript%3Aalert(1)",
+      "context": { "theme": "light", "viewport": "desktop", "persona": "<img src=x onerror=alert(1)>", "lang": "en" },
+      "navigator": { "saveData": false, "deviceMemory": 8, "hardwareConcurrency": 4 },
+      "expectDegraded": false
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "version": "1.0.0",
+  "name": "contracts",
+  "slots": ["hero", "projects", "deep-dive", "footer"],
+  "archetypes": ["editorial", "terminal", "brutalist"],
+  "requireVerifiedAssets": true,
+  "unverifiedAssetSample": "<img src=\"https://unverified.example.com/leak.png\" alt=\"bad\">"
+}
