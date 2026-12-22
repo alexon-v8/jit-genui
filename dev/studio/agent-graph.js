@@ -45,11 +45,19 @@ export function renderAgentGraph(container, state, onChange) {
   if (!container) return;
   const files = state?.files || {};
   const manifest = safeParseJson(files['seed.manifest.json'] ?? '{}', {});
-  const agentConfig = state?.agentConfig || {
-    mode: manifest.agents?.length > 1 ? 'multi' : 'single',
-    specsRoot: '/dev/specs/',
-    agents: Array.isArray(manifest.agents) && manifest.agents.length ? manifest.agents : structuredClone(DEFAULT_AGENTS)
-  };
+  const agentConfig = state?.agentConfig || {};
+  if (!agentConfig.mode) {
+    agentConfig.mode = manifest.agents?.length > 1 ? 'multi' : 'single';
+  }
+  if (!agentConfig.specsRoot) {
+    agentConfig.specsRoot = '/dev/specs/';
+  }
+  if (!Array.isArray(agentConfig.agents) || agentConfig.agents.length === 0) {
+    agentConfig.agents =
+      Array.isArray(manifest.agents) && manifest.agents.length
+        ? manifest.agents
+        : structuredClone(DEFAULT_AGENTS);
+  }
   state.agentConfig = agentConfig;
 
   const isMulti = agentConfig.mode === 'multi';

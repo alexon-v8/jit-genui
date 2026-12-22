@@ -120,8 +120,8 @@ export function runInBrowserAudit(workspaceState) {
     results,
     'Persona',
     'Budget evaluation',
-    Boolean(budgetEval && typeof budgetEval.allowHeavy === 'boolean'),
-    `allowHeavy=${budgetEval?.allowHeavy}, mode=${budgetEval?.mode || 'normal'}`
+    Boolean(budgetEval && typeof budgetEval.degraded === 'boolean'),
+    `degraded=${budgetEval?.degraded}, reasons=${(budgetEval?.reasons || []).join(',') || 'none'}`
   );
 
   const hostileQuery = '?persona=<script>alert(1)</script>&model=https://evil.example/hack.gguf';

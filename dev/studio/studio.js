@@ -1,11 +1,11 @@
-import { renderSlotDesigner } from './slot-designer.js';
-import { renderModelPicker } from './model-picker.js';
-import { renderAgentGraph } from './agent-graph.js';
-import { runInBrowserAudit, renderTestConsole } from './test-console.js';
-import { buildZip, downloadZip } from './exporter.js';
-import { mountSandboxed, sanitizeHtml, sanitizeCss } from '../runtime/sandbox.js';
-import { compileSlots, parseQueryConfig } from '../runtime/morph.js';
-import { createInferenceEngine } from '../runtime/inference.js';
+import { renderSlotDesigner } from './slot-designer.js?v=5';
+import { renderModelPicker } from './model-picker.js?v=5';
+import { renderAgentGraph } from './agent-graph.js?v=5';
+import { runInBrowserAudit, renderTestConsole } from './test-console.js?v=5';
+import { buildZip, downloadZip } from './exporter.js?v=5';
+import { mountSandboxed, sanitizeHtml, sanitizeCss } from '../runtime/sandbox.js?v=5';
+import { compileSlots, parseQueryConfig } from '../runtime/morph.js?v=5';
+import { createInferenceEngine, synthesizeDesignGrammar } from '../runtime/inference.js?v=5';
 
 const TEMPLATE_FILES = [
   'seed.manifest.json',
@@ -166,20 +166,30 @@ function renderChunkList() {
   if (!listEl) return;
   listEl.innerHTML = '';
 
-  const splitter = safeJsonParse(workspaceState.files['splitter.json'], { chunks: {} });
+  const splitter = safeJsonParse(workspaceState.files['splitter.json'], { chunks: [] });
   const slots = getSlotNames();
+  const findTrigger = (slotName) => {
+    const chunks = splitter.chunks;
+    if (Array.isArray(chunks)) {
+      const entry = chunks.find((c) => (c.slot || c.id) === slotName);
+      if (!entry) return 'immediate';
+      return typeof entry.trigger === 'string' ? entry.trigger : entry.trigger?.type || 'immediate';
+    }
+    const entry = chunks?.[slotName];
+    if (!entry) return 'immediate';
+    return typeof entry.trigger === 'string' ? entry.trigger : entry.trigger?.type || 'immediate';
+  };
 
   for (const slotName of slots) {
     const row = document.createElement('div');
-    row.className = 'studio-chunk-item';
+    row.className = 'chunk-item';
 
     const label = document.createElement('span');
-    const trigger = splitter.chunks?.[slotName]?.trigger || 'immediate';
-    label.textContent = `${slotName} (${trigger})`;
+    label.textContent = `${slotName} · ${findTrigger(slotName)}`;
 
     const delBtn = document.createElement('button');
     delBtn.type = 'button';
-    delBtn.className = 'studio-chunk-delete';
+    delBtn.className = 'chunk-delete';
     delBtn.textContent = '×';
     delBtn.title = `Remove ${slotName}`;
     delBtn.addEventListener('click', () => {
@@ -301,12 +311,15 @@ function renderPreview() {
   const personaOut = applyPersonaModifiers(compiledHtml, tokensCss);
   mountSandboxed(iframe, personaOut.html, {
     css: personaOut.css,
+    variantCss: workspaceState.variantCss || '',
+    archetype: workspaceState.activeGrammarId || 'obsidian',
     title: workspaceState.projectName || 'JIT-genUI Preview',
   });
 
   const elapsed = (performance.now() - t0).toFixed(1);
   if (telemetry) {
-    telemetry.textContent = `${personaOut.label} • ${slotCount} slots • ${elapsed}ms`;
+    const label = workspaceState.activeGrammarLabel || personaOut.label;
+    telemetry.textContent = `${label} · ${slotCount} slots · ${elapsed}ms`;
   }
 }
 
@@ -480,6 +493,69 @@ function wireEvents() {
       switchTab(btn.getAttribute('data-studio-tab') || btn.getAttribute('data-tab'));
     });
   });
+
+  // Activity rail audit & explorer collapse buttons
+  const railAuditBtn = document.getElementById('studio-rail-audit');
+  if (railAuditBtn) {
+    railAuditBtn.addEventListener('click', runAuditAndOpenDrawer);
+  }
+  const toggleSidebarBtn = document.getElementById('studio-toggle-sidebar');
+  const sidebarEl = document.getElementById('studio-sidebar');
+  if (toggleSidebarBtn && sidebarEl) {
+    toggleSidebarBtn.addEventListener('click', () => {
+      sidebarEl.classList.toggle('is-collapsed');
+    });
+  }
+
+  // Preview viewport switcher (Desktop / Tablet / Mobile)
+  const previewShell = document.getElementById('studio-preview-shell');
+  document.querySelectorAll('[data-vp]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-vp]').forEach((b) => b.classList.remove('is-active'));
+      btn.classList.add('is-active');
+      if (previewShell) {
+        previewShell.style.width = btn.getAttribute('data-vp') || '100%';
+      }
+    });
+  });
+
+  // Inline Antigravity Agent Prompt dock (generative design grammar + Undo)
+  const agentForm = document.getElementById('studio-agent-form');
+  const agentInput = document.getElementById('studio-agent-input');
+  const agentUndo = document.getElementById('studio-agent-undo');
+  let promptSeed = 1;
+  let previousTokensCss = null;
+
+  if (agentForm && agentInput) {
+    agentForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = agentInput.value.trim();
+      if (!text) return;
+      previousTokensCss = workspaceState.files['tokens.css'] || '';
+      promptSeed += 1;
+      const out = synthesizeDesignGrammar({ prompt: text, seed: promptSeed });
+      workspaceState.variantCss = out.css;
+      workspaceState.activeGrammarId = out.grammar.id;
+      workspaceState.activeGrammarLabel = out.grammar.label;
+      workspaceState.files['tokens.css'] = `${previousTokensCss}\n/* Prompt: ${text.replace(/\*\//g, '')} (${out.grammar.label}) */\n${out.css}`;
+      if (agentUndo) agentUndo.hidden = false;
+      renderAll();
+      agentInput.value = '';
+    });
+  }
+  if (agentUndo) {
+    agentUndo.addEventListener('click', () => {
+      if (previousTokensCss !== null) {
+        workspaceState.files['tokens.css'] = previousTokensCss;
+        workspaceState.variantCss = '';
+        workspaceState.activeGrammarId = '';
+        workspaceState.activeGrammarLabel = '';
+        previousTokensCss = null;
+        agentUndo.hidden = true;
+        renderAll();
+      }
+    });
+  }
 }
 
 if (typeof document !== 'undefined') {

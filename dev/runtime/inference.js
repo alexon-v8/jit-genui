@@ -739,7 +739,7 @@ export function createInferenceEngine({
     };
   }
 
-  async function tryOpenAiCompatible(adapterName, { slotName, markdown, data, archetype, coherenceReceipt, signal }) {
+  async function tryOpenAiCompatible(adapterName, { slotName, markdown, data, archetype, coherenceReceipt, signal, onStreamChunk, userPrompt }) {
     if (isNetworkBlocked()) {
       return { ok: false, reason: 'network-unavailable' };
     }
@@ -760,7 +760,7 @@ export function createInferenceEngine({
     }
 
     const modelId = resolveActiveModelId();
-    const timeoutMs = Number(providerConfig?.timeoutMs) || 8000;
+    const timeoutMs = Number(providerConfig?.timeoutMs) || 15000;
     const localController = new AbortController();
     const onParentAbort = () => localController.abort(signal?.reason);
     if (signal) {
@@ -768,6 +768,7 @@ export function createInferenceEngine({
       signal.addEventListener('abort', onParentAbort, { once: true });
     }
     const timer = setTimeout(() => localController.abort(new Error('timeout')), timeoutMs);
+    const wantsStream = typeof onStreamChunk === 'function';
 
     try {
       const response = await fetch(endpoint, {
@@ -776,14 +777,15 @@ export function createInferenceEngine({
         signal: localController.signal,
         body: JSON.stringify({
           model: modelId,
+          stream: wantsStream,
           messages: [
             {
               role: 'system',
-              content: `Return clean HTML fragment only for slot "${slotName}" in archetype "${archetype}".`,
+              content: `Return clean semantic HTML fragment only (no markdown fences, no <script>, no inline on* handlers) for slot "${slotName}" in archetype "${archetype}". Honor contract selectors (hero: h1+p, projects: h2, deep-dive: h2+p, footer: p).`,
             },
             {
               role: 'user',
-              content: JSON.stringify({ slotName, markdown, data, coherenceReceipt }),
+              content: JSON.stringify({ slotName, userPrompt: userPrompt || '', markdown, data, coherenceReceipt }),
             },
           ],
         }),
@@ -791,10 +793,46 @@ export function createInferenceEngine({
       if (!response.ok) {
         return { ok: false, reason: `http-${response.status}` };
       }
+
+      const contentType = response.headers?.get?.('content-type') || '';
+      if (wantsStream && contentType.includes('text/event-stream') && response.body?.getReader) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let accumulated = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop() || '';
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line.startsWith('data:')) continue;
+            const payload = line.slice(5).trim();
+            if (!payload || payload === '[DONE]') continue;
+            try {
+              const evt = JSON.parse(payload);
+              const delta = evt?.choices?.[0]?.delta?.content;
+              if (typeof delta === 'string' && delta) {
+                accumulated += delta;
+                onStreamChunk(accumulated);
+              }
+            } catch {
+              // Ignore partial SSE JSON lines
+            }
+          }
+        }
+        const cleaned = accumulated.replace(/^```html\s*/i, '').replace(/```\s*$/, '').trim();
+        if (!cleaned) return { ok: false, reason: 'empty-stream' };
+        return { ok: true, html: cleaned, modelId, note: `${adapterName}-stream:${modelId}` };
+      }
+
       const json = await response.json();
       const html = extractChatHtml(json);
       if (!html) return { ok: false, reason: 'empty-response' };
-      return { ok: true, html, modelId, note: `${adapterName}:${modelId}` };
+      const cleaned = html.replace(/^```html\s*/i, '').replace(/```\s*$/, '').trim();
+      return { ok: true, html: cleaned, modelId, note: `${adapterName}:${modelId}` };
     } catch (error) {
       telemetry.lastError = sanitizeModelId(error?.message || `${adapterName}-error`);
       return { ok: false, reason: telemetry.lastError };
@@ -819,6 +857,8 @@ export function createInferenceEngine({
     coherenceReceipt = null,
     signal = null,
     fallbackHtml = '',
+    onStreamChunk = null,
+    userPrompt = '',
   } = {}) {
     const start = nowMs();
     const activeData = data ?? seedData ?? {};
@@ -895,6 +935,8 @@ export function createInferenceEngine({
           archetype,
           coherenceReceipt,
           signal,
+          onStreamChunk,
+          userPrompt,
         });
         if (res.ok) {
           chosen = { provider: adapter, ...res };
@@ -976,4 +1018,210 @@ export function createInferenceEngine({
     getTelemetry,
     getActiveConfig,
   };
+}
+
+const DESIGN_GRAMMARS = Object.freeze([
+  {
+    id: 'obsidian',
+    label: 'Obsidian AI',
+    bg: '#0a0c10',
+    surface: '#11141b',
+    surfaceSubtle: '#171b24',
+    ink: '#eef2f9',
+    muted: '#8f9bb3',
+    border: 'rgba(255,255,255,0.10)',
+    accent: '#6ea8fe',
+    accentAlt: '#9b87f5',
+    accentInk: '#06080d',
+    radius: '14px',
+    shadow: '0 18px 48px rgba(0,0,0,0.42)',
+    gridCols: 'repeat(auto-fit, minmax(260px, 1fr))',
+    headingFont: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    headingTransform: 'none',
+    eyebrowPrefix: '◆ ',
+  },
+  {
+    id: 'editorial-paper',
+    label: 'Editorial Paper',
+    bg: '#f7f3eb',
+    surface: '#fffdf9',
+    surfaceSubtle: '#ede6d8',
+    ink: '#1c1915',
+    muted: '#5f564a',
+    border: 'rgba(28,25,21,0.14)',
+    accent: '#8a3b2a',
+    accentAlt: '#c26d48',
+    accentInk: '#fffdf9',
+    radius: '6px',
+    shadow: '0 10px 30px rgba(28,25,21,0.06)',
+    gridCols: 'repeat(auto-fit, minmax(280px, 1fr))',
+    headingFont: 'ui-serif, Georgia, Cambria, "Times New Roman", serif',
+    headingTransform: 'none',
+    eyebrowPrefix: '§ ',
+  },
+  {
+    id: 'phosphor-terminal',
+    label: 'Phosphor Terminal',
+    bg: '#060d09',
+    surface: '#0b1610',
+    surfaceSubtle: '#102118',
+    ink: '#d7ffe3',
+    muted: '#72b88d',
+    border: 'rgba(56,242,136,0.28)',
+    accent: '#38f288',
+    accentAlt: '#00d9ff',
+    accentInk: '#041009',
+    radius: '2px',
+    shadow: '0 0 0 1px rgba(56,242,136,0.18)',
+    gridCols: 'repeat(auto-fit, minmax(270px, 1fr))',
+    headingFont: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+    headingTransform: 'lowercase',
+    eyebrowPrefix: '$ ',
+  },
+  {
+    id: 'brutalist-poster',
+    label: 'Brutalist Acid',
+    bg: '#f4f100',
+    surface: '#ffffff',
+    surfaceSubtle: '#111111',
+    ink: '#111111',
+    muted: '#2b2b2b',
+    border: '#111111',
+    accent: '#ff2e00',
+    accentAlt: '#111111',
+    accentInk: '#ffffff',
+    radius: '0px',
+    shadow: '6px 6px 0 #111111',
+    gridCols: 'repeat(auto-fit, minmax(240px, 1fr))',
+    headingFont: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    headingTransform: 'uppercase',
+    eyebrowPrefix: '// ',
+  },
+  {
+    id: 'aurora-mint',
+    label: 'Aurora Mint',
+    bg: '#071114',
+    surface: '#0e1d22',
+    surfaceSubtle: '#142a31',
+    ink: '#e7fbfa',
+    muted: '#89b7b9',
+    border: 'rgba(94,234,212,0.20)',
+    accent: '#2dd4bf',
+    accentAlt: '#38bdf8',
+    accentInk: '#042f2e',
+    radius: '18px',
+    shadow: '0 16px 40px rgba(0,0,0,0.38)',
+    gridCols: 'repeat(auto-fit, minmax(250px, 1fr))',
+    headingFont: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    headingTransform: 'none',
+    eyebrowPrefix: '✦ ',
+  },
+  {
+    id: 'sunset-studio',
+    label: 'Sunset Studio',
+    bg: '#140c10',
+    surface: '#1e1218',
+    surfaceSubtle: '#2a1821',
+    ink: '#fff1f4',
+    muted: '#c59aa6',
+    border: 'rgba(251,113,133,0.22)',
+    accent: '#fb7185',
+    accentAlt: '#f59e0b',
+    accentInk: '#1c0a0e',
+    radius: '16px',
+    shadow: '0 16px 44px rgba(0,0,0,0.42)',
+    gridCols: 'repeat(auto-fit, minmax(260px, 1fr))',
+    headingFont: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    headingTransform: 'none',
+    eyebrowPrefix: '◈ ',
+  },
+]);
+
+/**
+ * Generates varied design tokens, grid geometry, and CSS for any prompt + seed.
+ * Zero hardcoded model IDs, zero external URLs or @import rules.
+ */
+export function synthesizeDesignGrammar({ prompt = '', seed = 0, archetype = '' } = {}) {
+  const lower = String(prompt || '').toLowerCase();
+  let chosen = null;
+
+  if (/terminal|cli|hacker|console|shell|matrix/.test(lower)) {
+    chosen = DESIGN_GRAMMARS.find((g) => g.id === 'phosphor-terminal');
+  } else if (/brutal|poster|bold|loud|acid|punk/.test(lower)) {
+    chosen = DESIGN_GRAMMARS.find((g) => g.id === 'brutalist-poster');
+  } else if (/paper|editorial|magazine|essay|book|light|minimal|recruiter/.test(lower)) {
+    chosen = DESIGN_GRAMMARS.find((g) => g.id === 'editorial-paper');
+  } else if (/mint|aqua|aurora|research|science|security|audit/.test(lower)) {
+    chosen = DESIGN_GRAMMARS.find((g) => g.id === 'aurora-mint');
+  } else if (/creator|zine|warm|sunset|coral|art|studio/.test(lower)) {
+    chosen = DESIGN_GRAMMARS.find((g) => g.id === 'sunset-studio');
+  } else if (/dark|obsidian|ai|indie|engineer|dev/.test(lower)) {
+    chosen = DESIGN_GRAMMARS.find((g) => g.id === 'obsidian');
+  } else if (archetype === 'terminal') {
+    chosen = DESIGN_GRAMMARS.find((g) => g.id === 'phosphor-terminal');
+  } else if (archetype === 'brutalist') {
+    chosen = DESIGN_GRAMMARS.find((g) => g.id === 'brutalist-poster');
+  }
+
+  if (!chosen) {
+    const hash = Array.from(lower).reduce((acc, ch) => acc + ch.charCodeAt(0), Math.abs(Number(seed) || 0));
+    chosen = DESIGN_GRAMMARS[hash % DESIGN_GRAMMARS.length];
+  }
+
+  const borderWidth = chosen.id === 'brutalist-poster' ? '3px' : '1px';
+  const css = `
+:root, :root[data-variant], :root[data-state-theme="light"], :root[data-state-theme="dark"] {
+  --bg: ${chosen.bg};
+  --surface: ${chosen.surface};
+  --surface-subtle: ${chosen.surfaceSubtle};
+  --ink: ${chosen.ink};
+  --muted: ${chosen.muted};
+  --border: ${chosen.border};
+  --accent: ${chosen.accent};
+  --accent-alt: ${chosen.accentAlt};
+  --accent-soft: color-mix(in srgb, ${chosen.accent} 16%, transparent);
+  --accent-ink: ${chosen.accentInk};
+  --radius: ${chosen.radius};
+  --radius-sm: ${chosen.id === 'brutalist-poster' ? '0px' : '8px'};
+  --shadow: ${chosen.shadow};
+}
+html, body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: ${chosen.headingFont};
+}
+.slot-hero h1, .slot-projects h2, .slot-deep-dive h2 {
+  font-family: ${chosen.headingFont};
+  text-transform: ${chosen.headingTransform};
+}
+.projects-grid {
+  display: grid;
+  grid-template-columns: ${chosen.gridCols};
+  gap: 1rem;
+}
+.project-card, .slot-deep-dive, .jit-card {
+  background: var(--surface);
+  border: ${borderWidth} solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.eyebrow::before { content: "${chosen.eyebrowPrefix}"; color: var(--accent); }
+`;
+
+  let tagline = '';
+  if (/recruiter/.test(lower)) {
+    tagline = 'Tailored for Recruiters — instant load, clear architecture, zero server bills.';
+  } else if (/security|audit/.test(lower)) {
+    tagline = 'Tailored for Security Auditors — CSP nonces, DOMParser sanitization, secret-leak CI gates.';
+  } else if (/creator|zine/.test(lower)) {
+    tagline = 'Tailored for Creators — edit 4 plain Markdown/JSON files and ship an adaptive site anywhere.';
+  } else if (/ai|research|webgpu/.test(lower)) {
+    tagline = 'Tailored for AI Builders — plug in any Hugging Face WebGPU model or local disk weight folder.';
+  } else if (/indie|dev|engineer/.test(lower)) {
+    tagline = 'Tailored for Indie Developers — zero bundler, zero backend, 100% static GitHub Pages.';
+  } else if (prompt.trim()) {
+    tagline = `Adapted for "${sanitizeModelId(prompt).slice(0, 72)}" · ${chosen.label} grammar.`;
+  }
+
+  return { grammar: chosen, css, tagline };
 }

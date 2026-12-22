@@ -4,151 +4,345 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>JIT-genUI — Static-First, Zero-Dependency Generative UI</title>
-  <meta name="description" content="Ship websites as portable Seed Bundles that compile lazily in the browser using your choice of local weights, Hugging Face WebGPU, BYOK, or offline deterministic templates.">
-  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Ship websites as portable Seed Bundles that compile lazily in the visitor's browser using local weights, Hugging Face WebGPU, BYOK/Proxy streaming, or generative offline design grammars.">
+  <meta name="color-scheme" content="dark light">
   <style>
     *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      --obs-bg: #0a0c10;
+      --obs-surface: rgba(17, 20, 27, 0.86);
+      --obs-border: rgba(255, 255, 255, 0.09);
+      --obs-ink: #eef2f9;
+      --obs-muted: #8f9bb3;
+      --obs-accent: #6ea8fe;
+      --obs-accent-2: #9b87f5;
+      --obs-header-h: 52px;
+      --obs-bar-h: 88px;
+    }
     html, body {
       margin: 0;
       padding: 0;
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: #f8f7f4;
-      color: #141413;
-      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--obs-bg);
+      color: var(--obs-ink);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
-    @media (prefers-color-scheme: dark) {
-      html, body { background: #111214; color: #f0efe9; }
-    }
+
+    /* Slim Antigravity-style top navigation */
     .jit-topbar {
       position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 40px;
-      z-index: 15;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 0 16px;
-      background: #0d1117;
-      color: #e6edf3;
-      border-bottom: 1px solid #30363d;
-      font-size: 13px;
-    }
-    .jit-topbar-brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-width: 0;
-    }
-    .jit-topbar-brand strong { color: #58a6ff; font-weight: 600; white-space: nowrap; }
-    .jit-topbar-brand span { color: #8b949e; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .jit-topbar-links { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
-    .jit-topbar-links a {
-      color: #e6edf3;
-      text-decoration: none;
-      padding: 4px 10px;
-      border-radius: 6px;
-      border: 1px solid #30363d;
-      font-size: 12px;
-      font-weight: 500;
-    }
-    .jit-topbar-links a.primary {
-      background: #238636;
-      border-color: #2ea043;
-      color: #ffffff;
-    }
-    #jit-cover,
-    #jit-stage {
-      position: fixed;
-      top: 40px;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      width: 100%;
-      height: calc(100% - 40px);
-      border: 0;
-      display: block;
-      transition: opacity 280ms ease;
-    }
-    #jit-cover {
-      z-index: 2;
-      opacity: 1;
-      pointer-events: auto;
-      background: inherit;
-    }
-    #jit-cover.is-hidden {
-      opacity: 0;
-      pointer-events: none;
-    }
-    #jit-stage {
-      z-index: 1;
-      opacity: 0;
-      pointer-events: none;
-      background: inherit;
-    }
-    #jit-stage.is-ready {
-      z-index: 3;
-      opacity: 1;
-      pointer-events: auto;
-    }
-    #jit-status {
-      position: fixed;
-      right: 16px;
-      bottom: 16px;
-      z-index: 10;
-      max-width: min(360px, calc(100vw - 32px));
-      padding: 8px 12px;
-      border-radius: 999px;
-      font-size: 12px;
-      line-height: 1.4;
-      background: rgba(20, 20, 19, 0.88);
-      color: #f8f7f4;
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
-      pointer-events: none;
-    }
-    #jit-status[hidden] { display: none; }
-    .jit-noscript {
-      position: fixed;
-      inset: 0;
+      top: 0; left: 0; right: 0;
+      height: var(--obs-header-h);
       z-index: 20;
       display: flex;
       align-items: center;
-      justify-content: center;
-      padding: 24px;
-      background: #f8f7f4;
-      color: #141413;
-      text-align: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 0 20px;
+      background: rgba(10, 12, 16, 0.84);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--obs-border);
     }
-    .jit-noscript a {
-      color: #0f6e66;
+    .jit-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--obs-ink);
       font-weight: 600;
+      letter-spacing: -0.02em;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+    .jit-logo-mark {
+      width: 24px; height: 24px;
+      border-radius: 7px;
+      background: linear-gradient(135deg, var(--obs-accent), var(--obs-accent-2));
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #07090e;
+      font-weight: 800;
+      font-size: 12px;
+      box-shadow: 0 0 18px rgba(110, 168, 254, 0.28);
+    }
+    .jit-engine-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--obs-muted);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--obs-border);
+      white-space: nowrap;
+    }
+    .jit-engine-dot {
+      width: 6px; height: 6px;
+      border-radius: 999px;
+      background: #34d399;
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.65);
+    }
+    .jit-nav {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .jit-nav a, .jit-nav button {
+      appearance: none;
+      cursor: pointer;
+      color: var(--obs-ink);
+      background: transparent;
+      text-decoration: none;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 500;
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+    .jit-nav a:hover, .jit-nav button:hover {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: var(--obs-border);
+    }
+    .jit-nav a.cta-primary {
+      background: linear-gradient(135deg, rgba(110, 168, 254, 0.2), rgba(155, 135, 245, 0.2));
+      border-color: rgba(110, 168, 254, 0.45);
+      color: #dbeafe;
+    }
+    .jit-nav a.cta-primary:hover {
+      background: linear-gradient(135deg, rgba(110, 168, 254, 0.3), rgba(155, 135, 245, 0.3));
+    }
+
+    /* Interactive live adaptation prompt bar */
+    .jit-prompt-bar {
+      position: fixed;
+      top: var(--obs-header-h);
+      left: 0; right: 0;
+      min-height: var(--obs-bar-h);
+      z-index: 18;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 20px 11px;
+      background: rgba(12, 15, 21, 0.90);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--obs-border);
+    }
+    .jit-prompt-row {
+      width: 100%;
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .jit-prompt-shell {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 6px 4px 14px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      transition: border-color 160ms ease, box-shadow 160ms ease;
+    }
+    .jit-prompt-shell:focus-within {
+      border-color: rgba(110, 168, 254, 0.65);
+      box-shadow: 0 0 0 3px rgba(110, 168, 254, 0.14);
+    }
+    .jit-prompt-input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: var(--obs-ink);
+      font-family: inherit;
+      font-size: 13px;
+      padding: 5px 0;
+    }
+    .jit-prompt-input::placeholder { color: #717d96; }
+    .jit-btn-gen {
+      appearance: none;
+      cursor: pointer;
+      border: 0;
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      color: #07090e;
+      background: linear-gradient(135deg, var(--obs-accent), var(--obs-accent-2));
+      white-space: nowrap;
+      transition: transform 120ms ease, opacity 120ms ease;
+    }
+    .jit-btn-gen:hover { opacity: 0.92; }
+    .jit-btn-gen:active { transform: scale(0.98); }
+    .jit-btn-ai {
+      appearance: none;
+      cursor: pointer;
+      border-radius: 999px;
+      padding: 8px 13px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--obs-ink);
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--obs-border);
+      white-space: nowrap;
+    }
+    .jit-btn-ai:hover { border-color: rgba(110, 168, 254, 0.45); }
+    .jit-chips-row {
+      width: 100%;
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .jit-chips-row::-webkit-scrollbar { display: none; }
+    .jit-chips-label {
+      font-size: 11px;
+      color: #6b768e;
+      margin-right: 4px;
+      white-space: nowrap;
+    }
+    .jit-chip {
+      appearance: none;
+      cursor: pointer;
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-family: inherit;
+      font-size: 11.5px;
+      color: var(--obs-muted);
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--obs-border);
+      white-space: nowrap;
+      transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+    }
+    .jit-chip:hover, .jit-chip.is-active {
+      color: var(--obs-ink);
+      border-color: rgba(110, 168, 254, 0.5);
+      background: rgba(110, 168, 254, 0.12);
+    }
+
+    /* Live JIT-genUI iframe stage */
+    #jit-cover,
+    #jit-stage {
+      position: fixed;
+      top: calc(var(--obs-header-h) + var(--obs-bar-h));
+      left: 0; right: 0; bottom: 0;
+      width: 100%;
+      height: calc(100% - var(--obs-header-h) - var(--obs-bar-h));
+      border: 0;
+      display: block;
+      transition: opacity 280ms ease;
+      background: var(--obs-bg);
+    }
+    #jit-cover { z-index: 2; opacity: 1; pointer-events: auto; }
+    #jit-cover.is-hidden { opacity: 0; pointer-events: none; }
+    #jit-stage { z-index: 1; opacity: 0; pointer-events: none; }
+    #jit-stage.is-ready { z-index: 3; opacity: 1; pointer-events: auto; }
+
+    #jit-status {
+      position: fixed;
+      left: 20px;
+      bottom: 20px;
+      z-index: 25;
+      max-width: min(380px, calc(100vw - 40px));
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: rgba(17, 20, 27, 0.94);
+      color: var(--obs-ink);
+      border: 1px solid var(--obs-border);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+      pointer-events: none;
+    }
+    #jit-status[hidden] { display: none; }
+
+    .jit-noscript {
+      position: fixed; inset: 0; z-index: 40;
+      display: flex; align-items: center; justify-content: center;
+      padding: 24px; background: var(--obs-bg); color: var(--obs-ink); text-align: center;
+    }
+    .jit-noscript a { color: var(--obs-accent); font-weight: 600; }
+
+    @media (max-width: 720px) {
+      .jit-engine-pill { display: none; }
+      .jit-nav a.hide-sm { display: none; }
     }
   </style>
 </head>
 <body>
-  <header class="jit-topbar" aria-label="JIT-genUI overview">
-    <div class="jit-topbar-brand">
-      <strong>JIT-genUI</strong>
-      <span>Static-first, zero-dependency Just-in-Time Generative UI runtime &amp; Studio</span>
-    </div>
-    <nav class="jit-topbar-links">
-      <a class="primary" href="./dev/studio/index.html">Open Visual Studio</a>
-      <a href="https://github.com/alexon-v8/jit-genui" target="_blank" rel="noopener noreferrer">GitHub</a>
+  <header class="jit-topbar" aria-label="JIT-genUI navigation">
+    <a class="jit-brand" href="./index.html">
+      <span class="jit-logo-mark" aria-hidden="true">J</span>
+      <span>JIT-genUI</span>
+      <span class="jit-engine-pill" id="jit-engine-pill">
+        <span class="jit-engine-dot" aria-hidden="true"></span>
+        <span id="jit-engine-label">Generative Runtime · Ready</span>
+      </span>
+    </a>
+    <nav class="jit-nav">
+      <a class="hide-sm" href="https://github.com/alexon-v8/jit-genui#beginner-quick-start-4-file-mode" target="_blank" rel="noopener noreferrer">Docs</a>
+      <a class="hide-sm" href="https://github.com/alexon-v8/jit-genui" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <a class="cta-primary" href="./dev/studio/index.html">Open Visual Studio</a>
     </nav>
   </header>
-  <iframe id="jit-cover" src="./seed/cover.html" title="Loading portfolio"></iframe>
-  <iframe id="jit-stage" title="JIT-genUI Portfolio" sandbox="allow-scripts"></iframe>
+
+  <section class="jit-prompt-bar" aria-label="Adapt this page live">
+    <form class="jit-prompt-row" id="jit-prompt-form">
+      <div class="jit-prompt-shell">
+        <input
+          id="jit-prompt-input"
+          class="jit-prompt-input"
+          type="text"
+          placeholder="Adapt this page for... (e.g. Indie Dev, AI Builder, Brutalist Poster, Security Auditor)"
+          autocomplete="off"
+          aria-label="Prompt to adapt this page"
+        />
+        <button class="jit-btn-gen" type="submit" id="jit-prompt-submit">Regenerate</button>
+      </div>
+      <button class="jit-btn-ai" type="button" id="jit-open-ai-btn" title="Connect Hugging Face WebGPU, local weights, or API key">Live AI</button>
+    </form>
+    <div class="jit-chips-row" role="group" aria-label="Quick adaptation presets">
+      <span class="jit-chips-label">Try:</span>
+      <button type="button" class="jit-chip" data-jit-preset="Indie Dev obsidian">Indie Dev</button>
+      <button type="button" class="jit-chip" data-jit-preset="AI Builder WebGPU aurora mint">AI Builder</button>
+      <button type="button" class="jit-chip" data-jit-preset="Creator Zine warm sunset studio">Creator</button>
+      <button type="button" class="jit-chip" data-jit-preset="Security Auditor minimal paper editorial">Security Auditor</button>
+      <button type="button" class="jit-chip" data-jit-preset="Terminal CLI hacker console">Terminal</button>
+      <button type="button" class="jit-chip" data-jit-preset="Brutalist acid poster">Brutalist</button>
+      <button type="button" class="jit-chip" data-jit-preset="surprise">Surprise Me</button>
+    </div>
+  </section>
+
+  <iframe id="jit-cover" src="./seed/cover.html" title="Loading JIT-genUI"></iframe>
+  <iframe id="jit-stage" title="JIT-genUI Live Demo" sandbox="allow-scripts"></iframe>
   <div id="jit-status" aria-live="polite" hidden></div>
   <div id="jit-hud-root"></div>
+
   <noscript>
     <div class="jit-noscript">
-      <p>JavaScript is disabled. Open the <a href="./seed/fallback.html">static portfolio view</a>.</p>
+      <p>JavaScript is disabled. Open the <a href="./seed/fallback.html">static JIT-genUI overview</a>.</p>
     </div>
   </noscript>
-  <script type="module" src="./dev/runtime/morph.js"></script>
+
+  <script type="module" src="./dev/runtime/morph.js?v=4"></script>
 </body>
 </html>

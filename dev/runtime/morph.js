@@ -7,7 +7,7 @@ import { mountSandboxed, sanitizeUrl } from './sandbox.js';
 import { validateWithRepair } from './validator.js';
 import { createStore, createCache, computeContentHash } from './store.js';
 import { resolveRawRefs, createCoherenceReceipt, createChunkScheduler } from './splitter.js';
-import { createInferenceEngine, sanitizeModelId, parseHuggingFaceRef } from './inference.js';
+import { createInferenceEngine, sanitizeModelId, parseHuggingFaceRef, synthesizeDesignGrammar } from './inference.js';
 import { loadOrchestrationConfig, createOrchestrator } from './orchestrator.js';
 import { mountHud } from './hud.js';
 
@@ -1664,6 +1664,78 @@ export async function boot(options = {}) {
     mounted?.updateState(nextState);
     syncDiagnosticsAndHud();
   });
+
+  // Wire homepage floating prompt bar ("Adapt this page for...")
+  if (typeof document !== 'undefined') {
+    const promptForm = document.getElementById('jit-prompt-form');
+    const promptInput = document.getElementById('jit-prompt-input');
+    const openAiBtn = document.getElementById('jit-open-ai-btn');
+    const engineLabel = document.getElementById('jit-engine-label');
+    const chips = document.querySelectorAll('[data-jit-preset]');
+
+    const SURPRISE_PROMPTS = [
+      'Indie Dev obsidian',
+      'AI Builder aurora mint',
+      'Creator Zine warm sunset studio',
+      'Security Auditor minimal paper editorial',
+      'Terminal CLI hacker console',
+      'Brutalist acid poster',
+    ];
+
+    const applyAdaptationPrompt = async (rawPrompt) => {
+      const promptText =
+        rawPrompt === 'surprise'
+          ? SURPRISE_PROMPTS[(variantSeed + 1) % SURPRISE_PROMPTS.length]
+          : String(rawPrompt || '').trim();
+      variantSeed += 1;
+      const grammarOut = synthesizeDesignGrammar({
+        prompt: promptText,
+        seed: variantSeed,
+        archetype: activeVariant.id,
+      });
+      activeVariant = {
+        ...activeVariant,
+        id: grammarOut.grammar.id,
+        label: grammarOut.grammar.label,
+        css: grammarOut.css,
+      };
+      mounted?.updateCss(grammarOut.css, grammarOut.grammar.id);
+      if (engineLabel) {
+        const cfg = inference.getActiveConfig();
+        const isLive = cfg.provider === 'byok' || cfg.provider === 'proxy' || cfg.provider === 'huggingface';
+        engineLabel.textContent = isLive
+          ? `Live AI (${cfg.modelId}) · ${grammarOut.grammar.label}`
+          : `${grammarOut.grammar.label} Grammar · seed ${variantSeed}`;
+      }
+      if (grammarOut.tagline) {
+        setStatus(grammarOut.tagline);
+      }
+      await rerunAllChunks(grammarOut.tagline || `Adapted with ${grammarOut.grammar.label}`);
+    };
+
+    if (promptForm && promptInput) {
+      promptForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        applyAdaptationPrompt(promptInput.value);
+      });
+    }
+    chips.forEach((chip) => {
+      chip.addEventListener('click', () => {
+        chips.forEach((c) => c.classList.remove('is-active'));
+        chip.classList.add('is-active');
+        const preset = chip.getAttribute('data-jit-preset') || '';
+        if (promptInput && preset !== 'surprise') {
+          promptInput.value = preset;
+        }
+        applyAdaptationPrompt(preset);
+      });
+    });
+    if (openAiBtn && hud) {
+      openAiBtn.addEventListener('click', () => {
+        hud.open();
+      });
+    }
+  }
 
   syncDiagnosticsAndHud();
   if (budgetResult.degraded) {
