@@ -1,0 +1,41 @@
+{
+  "version": "1.0.0",
+  "agents": [
+    {
+      "id": "content-adapter",
+      "role": "Content slicer & tone adapter",
+      "promptPath": "../agents/content-adapter/prompt.md",
+      "capabilities": [
+        "content-slicing",
+        "context-adaptation",
+        "fact-preservation",
+        "concise-copy"
+      ],
+      "maxTokens": 600
+    },
+    {
+      "id": "layout-architect",
+      "role": "Layout & visual hierarchy architect",
+      "promptPath": "../agents/layout-architect/prompt.md",
+      "capabilities": [
+        "html-layout",
+        "variant-theming",
+        "contract-compliance",
+        "accessibility"
+      ],
+      "maxTokens": 900
+    },
+    {
+      "id": "widget-coder",
+      "role": "Declarative interactivity binder",
+      "promptPath": "../agents/widget-coder/prompt.md",
+      "capabilities": [
+        "tool-binding",
+        "aria-accessibility",
+        "state-sync",
+        "sanitization-safe-markup"
+      ],
+      "maxTokens": 500
+    }
+  ]
+}

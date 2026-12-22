@@ -1,0 +1,7 @@
+{
+  "version": "1.0.0",
+  "unloadBeforeNext": true,
+  "maxConcurrentModels": 1,
+  "maxHandoffMs": 6000,
+  "fallbackToSingleAgent": true
+}

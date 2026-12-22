@@ -1,0 +1,131 @@
+{
+  "version": "1.0.0",
+  "components": [
+    {
+      "id": "hero-header",
+      "slot": "hero",
+      "description": "Primary profile header introducing the engineer, role, lead tagline, concise bio, and quick actions.",
+      "allowedTags": [
+        "section",
+        "header",
+        "div",
+        "p",
+        "h1",
+        "span",
+        "a",
+        "button"
+      ],
+      "variants": [
+        "editorial",
+        "terminal",
+        "brutalist"
+      ],
+      "dataTools": [
+        "copy_email",
+        "toggle_compact",
+        "set_theme",
+        "reset_state"
+      ]
+    },
+    {
+      "id": "project-grid",
+      "slot": "projects",
+      "description": "Filterable responsive grid showcasing selected engineering work with tag filter chips.",
+      "allowedTags": [
+        "section",
+        "header",
+        "div",
+        "h2",
+        "p",
+        "span",
+        "button",
+        "nav"
+      ],
+      "variants": [
+        "editorial",
+        "terminal",
+        "brutalist"
+      ],
+      "dataTools": [
+        "filter_projects",
+        "select_project"
+      ]
+    },
+    {
+      "id": "project-card",
+      "slot": "projects",
+      "description": "Individual project summary card displaying year, status, title, description, tags, and link.",
+      "allowedTags": [
+        "article",
+        "div",
+        "h3",
+        "p",
+        "span",
+        "a",
+        "button",
+        "ul",
+        "li"
+      ],
+      "variants": [
+        "editorial",
+        "terminal",
+        "brutalist"
+      ],
+      "dataTools": [
+        "select_project"
+      ]
+    },
+    {
+      "id": "deep-dive-article",
+      "slot": "deep-dive",
+      "description": "Long-form architecture note breaking down local-first generative UI layers and principles.",
+      "allowedTags": [
+        "article",
+        "section",
+        "header",
+        "div",
+        "h2",
+        "h3",
+        "p",
+        "ul",
+        "ol",
+        "li",
+        "code",
+        "strong",
+        "span"
+      ],
+      "variants": [
+        "editorial",
+        "terminal",
+        "brutalist"
+      ],
+      "dataTools": [
+        "toggle_compact"
+      ]
+    },
+    {
+      "id": "footer-bar",
+      "slot": "footer",
+      "description": "Compact closing bar with availability status, contact links, and state reset or copy actions.",
+      "allowedTags": [
+        "footer",
+        "div",
+        "p",
+        "nav",
+        "a",
+        "button",
+        "span"
+      ],
+      "variants": [
+        "editorial",
+        "terminal",
+        "brutalist"
+      ],
+      "dataTools": [
+        "copy_email",
+        "set_theme",
+        "reset_state"
+      ]
+    }
+  ]
+}

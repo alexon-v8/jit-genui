@@ -1,0 +1,14 @@
+{
+  "id": "layout-architect",
+  "role": "Layout & visual hierarchy architect",
+  "description": "Transforms adapted slot content into semantic, contract-compliant HTML structure using the active variant archetype and component catalog.",
+  "promptPath": "./prompt.md",
+  "capabilities": [
+    "html-layout",
+    "variant-theming",
+    "contract-compliance",
+    "accessibility"
+  ],
+  "maxTokens": 900,
+  "temperature": 0.1
+}

@@ -1,0 +1,21 @@
+{
+  "version": "1.0.0",
+  "routes": {
+    "hero": [
+      "content-adapter",
+      "layout-architect"
+    ],
+    "projects": [
+      "content-adapter",
+      "layout-architect",
+      "widget-coder"
+    ],
+    "deep-dive": [
+      "content-adapter",
+      "layout-architect"
+    ],
+    "footer": [
+      "layout-architect"
+    ]
+  }
+}

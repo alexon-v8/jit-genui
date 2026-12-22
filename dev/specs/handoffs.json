@@ -1,0 +1,46 @@
+{
+  "version": "1.0.0",
+  "schema": {
+    "type": "object",
+    "required": [
+      "previousOutput",
+      "coherenceReceipt",
+      "slotName",
+      "variantArchetype",
+      "context"
+    ],
+    "properties": {
+      "previousOutput": {
+        "type": "string",
+        "description": "Verbatim output from the preceding agent in the route pipeline (empty string for the first step)."
+      },
+      "coherenceReceipt": {
+        "type": "string",
+        "maxLength": 240,
+        "description": "Compact summary (<= 50 tokens) of decisions, selected facts, layout structure, or bound tools passed forward."
+      },
+      "slotName": {
+        "type": "string",
+        "enum": [
+          "hero",
+          "projects",
+          "deep-dive",
+          "footer"
+        ]
+      },
+      "variantArchetype": {
+        "type": "string",
+        "enum": [
+          "editorial",
+          "terminal",
+          "brutalist"
+        ]
+      },
+      "context": {
+        "type": "object",
+        "description": "Active visitor context snapshot (theme, compact mode, filter, locale, budget)."
+      }
+    },
+    "additionalProperties": false
+  }
+}

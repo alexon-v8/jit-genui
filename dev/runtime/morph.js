@@ -6,6 +6,10 @@
 import { mountSandboxed, sanitizeUrl } from './sandbox.js';
 import { validateWithRepair } from './validator.js';
 import { createStore, createCache, computeContentHash } from './store.js';
+import { resolveRawRefs, createCoherenceReceipt, createChunkScheduler } from './splitter.js';
+import { createInferenceEngine, sanitizeModelId, parseHuggingFaceRef } from './inference.js';
+import { loadOrchestrationConfig, createOrchestrator } from './orchestrator.js';
+import { mountHud } from './hud.js';
 
 const SLOT_NAMES = ['hero', 'projects', 'deep-dive', 'footer'];
 
@@ -483,7 +487,16 @@ export function parseQueryConfig(search = typeof globalThis.location?.search ===
     }
   }
 
-  return { seedUrl, modelId };
+  let variantSeed = null;
+  const rawVariantSeed = params.get('variantSeed');
+  if (rawVariantSeed !== null && rawVariantSeed !== '') {
+    const parsedSeed = Number.parseInt(rawVariantSeed.trim(), 10);
+    if (Number.isFinite(parsedSeed) && parsedSeed >= 0 && String(parsedSeed) === rawVariantSeed.trim()) {
+      variantSeed = parsedSeed;
+    }
+  }
+
+  return { seedUrl, modelId, variantSeed };
 }
 
 /**
@@ -982,16 +995,78 @@ function renderInlineFallback(stageEl, coverEl, fallbackUrl, reason) {
   revealStage(coverEl, stageEl);
 }
 
+const LOCK_STORAGE_KEY = 'jit_genui_locked_version';
+
+const FALLBACK_ARCHETYPES = Object.freeze([
+  { id: 'editorial', label: 'Editorial', description: 'Balanced default layout.', css: '', layoutHints: {} },
+  { id: 'terminal', label: 'Terminal', description: 'Monospace dark console layout.', css: '', layoutHints: {} },
+  { id: 'brutalist', label: 'Brutalist', description: 'High-contrast brutalist layout.', css: '', layoutHints: {} },
+]);
+
+function readLockedVersion() {
+  try {
+    const raw = globalThis.localStorage?.getItem(LOCK_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLockedVersion(lock) {
+  try {
+    if (!lock) {
+      globalThis.localStorage?.removeItem(LOCK_STORAGE_KEY);
+    } else {
+      globalThis.localStorage?.setItem(LOCK_STORAGE_KEY, JSON.stringify(lock));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function selectVariant(variantsJson, variantSeed = 0) {
+  const list =
+    Array.isArray(variantsJson?.variants) && variantsJson.variants.length > 0
+      ? variantsJson.variants
+      : FALLBACK_ARCHETYPES;
+  const idx = Math.abs(Number(variantSeed) || 0) % list.length;
+  return list[idx] || FALLBACK_ARCHETYPES[0];
+}
+
+function buildSkeletonSlotHtml(slotName, chunkDef) {
+  const minHeight = chunkDef?.skeleton?.minHeight || '160px';
+  const label = chunkDef?.skeleton?.label || `Loading ${slotName}...`;
+  return `<div class="jit-skeleton" data-skeleton-slot="${escapeAttr(slotName)}" style="min-height:${escapeAttr(minHeight)};display:flex;align-items:center;justify-content:center;padding:1.5rem;border:1px dashed var(--border,#d1d5db);border-radius:var(--radius,10px);color:var(--muted,#6b7280);font-size:0.9rem;" role="status" aria-live="polite"><span>${escapeHtml(label)}</span></div>`;
+}
+
+function buildDefaultSplitterConfig() {
+  return {
+    maxConcurrency: 1,
+    defaultTimeoutMs: 8000,
+    coherenceMaxTokens: 50,
+    chunks: [
+      { id: 'hero', slot: 'hero', trigger: { type: 'immediate' }, priority: 1, skeleton: { minHeight: '260px', label: 'Loading profile...' }, rawRefs: [], dependsOn: [] },
+      { id: 'projects', slot: 'projects', trigger: { type: 'viewport', rootMargin: '200px 0px' }, priority: 2, skeleton: { minHeight: '420px', label: 'Scroll to load projects...' }, rawRefs: [], dependsOn: ['hero'] },
+      { id: 'deep-dive', slot: 'deep-dive', trigger: { type: 'interaction', selectors: ["[data-morph-slot='deep-dive']"] }, priority: 3, skeleton: { minHeight: '320px', label: 'Click to expand architecture deep dive' }, rawRefs: [], dependsOn: ['projects'] },
+      { id: 'footer', slot: 'footer', trigger: { type: 'idle', timeoutMs: 2500 }, priority: 4, skeleton: { minHeight: '140px', label: 'Loading links...' }, rawRefs: [], dependsOn: ['hero'] },
+    ],
+  };
+}
+
 /**
- * Main boot sequence for JIT-genUI.
+ * Main boot sequence for JIT-genUI (Phase 1 + Phase 2).
  */
 export async function boot(options = {}) {
   const stageEl = options.stageEl ?? (typeof document !== 'undefined' ? document.getElementById('jit-stage') : null);
   const coverEl = options.coverEl ?? (typeof document !== 'undefined' ? document.getElementById('jit-cover') : null);
+  const hudRootEl = options.hudRootEl ?? (typeof document !== 'undefined' ? document.getElementById('jit-hud-root') : null);
 
   if (!stageEl) return null;
 
   const query = parseQueryConfig(options.search);
+  const lockedInitial = readLockedVersion();
   const defaultManifestUrl = resolveAssetUrl('./seed/seed.manifest.json', globalThis.location?.href);
   const manifestUrl = query.seedUrl || options.manifestUrl || defaultManifestUrl;
 
@@ -1014,8 +1089,10 @@ export async function boot(options = {}) {
   const resolveRel = (path) => (path ? resolveAssetUrl(path, manifestUrl) : '');
   const controls = manifest.controls && typeof manifest.controls === 'object' ? manifest.controls : {};
   const raw = manifest.raw && typeof manifest.raw === 'object' ? manifest.raw : {};
+  const devBaseUrl = resolveAssetUrl('./dev/', globalThis.location?.href);
+  const defaultAiUrl = resolveAssetUrl('./dev/AIs/default.json', globalThis.location?.href);
 
-  // Parallel fetch of required core + optional controls
+  // Parallel fetch of required core + optional controls + optional /dev/AIs & /dev/specs
   const [
     providerJson,
     modelHtmlRaw,
@@ -1031,10 +1108,16 @@ export async function boot(options = {}) {
     budgetJson,
     i18nJson,
     toolsJson,
+    splitterJson,
+    componentsJson,
+    examplesJson,
+    variantsJson,
+    defaultAiConfig,
+    orchestrationConfig,
   ] = await Promise.all([
-    fetchWithFallback(resolveRel(manifest.provider || './seed/provider.json'), { as: 'json' }),
-    fetchWithFallback(resolveRel(manifest.model || './seed/model.html'), { as: 'text' }),
-    fetchWithFallback(resolveRel(raw.content || './seed/raw/content.md'), { as: 'text' }),
+    fetchWithFallback(resolveRel(manifest.provider || './provider.json'), { as: 'json' }),
+    fetchWithFallback(resolveRel(manifest.model || './model.html'), { as: 'text' }),
+    fetchWithFallback(resolveRel(raw.content || './raw/content.md'), { as: 'text' }),
     raw.data ? fetchWithFallback(resolveRel(raw.data), { as: 'json' }) : Promise.resolve(null),
     raw.assets ? fetchWithFallback(resolveRel(raw.assets), { as: 'json' }) : Promise.resolve(null),
     controls.tokens ? fetchWithFallback(resolveRel(controls.tokens), { as: 'text' }) : Promise.resolve(null),
@@ -1046,6 +1129,12 @@ export async function boot(options = {}) {
     controls.budget ? fetchWithFallback(resolveRel(controls.budget), { as: 'json' }) : Promise.resolve(null),
     controls.i18n ? fetchWithFallback(resolveRel(controls.i18n), { as: 'json' }) : Promise.resolve(null),
     controls.tools ? fetchWithFallback(resolveRel(controls.tools), { as: 'json' }) : Promise.resolve(null),
+    controls.splitter ? fetchWithFallback(resolveRel(controls.splitter), { as: 'json' }) : Promise.resolve(null),
+    controls.components ? fetchWithFallback(resolveRel(controls.components), { as: 'json' }) : Promise.resolve(null),
+    controls.examples ? fetchWithFallback(resolveRel(controls.examples), { as: 'json' }) : Promise.resolve(null),
+    controls.variants ? fetchWithFallback(resolveRel(controls.variants), { as: 'json' }) : Promise.resolve(null),
+    defaultAiUrl ? fetchWithFallback(defaultAiUrl, { as: 'json' }) : Promise.resolve(null),
+    loadOrchestrationConfig(devBaseUrl || './dev/'),
   ]);
 
   const optionalPresentCount = [
@@ -1074,12 +1163,25 @@ export async function boot(options = {}) {
   const budget = budgetJson && typeof budgetJson === 'object' ? budgetJson : BEGINNER_DEFAULTS.budget;
   const i18n = i18nJson && typeof i18nJson === 'object' ? i18nJson : BEGINNER_DEFAULTS.i18n;
   const tools = toolsJson && typeof toolsJson === 'object' ? toolsJson : BEGINNER_DEFAULTS.tools;
+  const splitterConfig =
+    splitterJson && Array.isArray(splitterJson.chunks) ? splitterJson : buildDefaultSplitterConfig();
   const _contextSchema = contextSchemaJson || BEGINNER_DEFAULTS.contextSchema;
   const _guardrails = guardrailsJson || BEGINNER_DEFAULTS.guardrails;
+  const _components = componentsJson || null;
+  const _examples = examplesJson || null;
   void _contextSchema;
   void _guardrails;
+  void _components;
+  void _examples;
 
-  const activeModelId = query.modelId || provider.activeModelId || 'offline-deterministic-v1';
+  let variantSeed =
+    query.variantSeed !== null
+      ? query.variantSeed
+      : typeof lockedInitial?.variantSeed === 'number'
+        ? lockedInitial.variantSeed
+        : 0;
+  let isLocked = Boolean(lockedInitial && query.variantSeed === null);
+  let activeVariant = selectVariant(variantsJson, variantSeed);
 
   // Optional hooks.js (same-origin/local only)
   let hooks = null;
@@ -1113,7 +1215,45 @@ export async function boot(options = {}) {
     return undefined;
   };
 
-  callHook('onBoot', { mode, activeModelId, manifestUrl });
+  // Initialize dynamic inference engine (zero hardcoded AI models)
+  const inference = createInferenceEngine({
+    defaultAiConfig,
+    providerConfig: provider,
+    seedData: { contentMd, data, assets, meta, i18n },
+    variantConfig: activeVariant,
+  });
+
+  if (query.modelId) {
+    const hf = parseHuggingFaceRef(query.modelId);
+    if (hf.valid) {
+      inference.setProviderOverride({
+        mode: 'huggingface',
+        hfRef: hf.repoId || hf.url,
+        modelId: sanitizeModelId(query.modelId),
+      });
+    } else {
+      inference.setProviderOverride({
+        mode: 'local-deterministic',
+        modelId: sanitizeModelId(query.modelId),
+      });
+    }
+  }
+
+  const orchestrator = createOrchestrator({
+    orchestrationConfig,
+    inference,
+    hooks,
+  });
+
+  const activeConfigInit = inference.getActiveConfig();
+  callHook('onBoot', {
+    mode,
+    orchestrationMode: orchestrator.getMode(),
+    activeModelId: activeConfigInit.modelId,
+    manifestUrl,
+    variantSeed,
+    archetype: activeVariant.id,
+  });
 
   // Evaluate device/network budget
   const budgetResult = evaluateBudget(budget);
@@ -1125,7 +1265,7 @@ export async function boot(options = {}) {
     compactMode: budgetResult.degraded ? true : undefined,
   });
 
-  const context = {
+  const getContext = () => ({
     theme: store.get('theme'),
     density: store.get('compactMode') ? 'compact' : 'comfortable',
     lang: (typeof globalThis.navigator?.language === 'string' ? globalThis.navigator.language : 'en').slice(0, 2),
@@ -1135,79 +1275,44 @@ export async function boot(options = {}) {
           ? 'mobile'
           : 'desktop'
         : 'desktop',
-    activeModelId,
+    activeModelId: inference.getActiveConfig().modelId || 'local-deterministic',
     persona: store.get('visitorPersona') || 'reader',
-  };
-
-  // Compute SHA-256 content hash & check cache
-  const cacheTtlMs = typeof budget.cacheTtlMs === 'number' ? budget.cacheTtlMs : 86400000;
-  const cache = createCache({ defaultTtlMs: cacheTtlMs });
-  const cacheKey = await computeContentHash({
-    context,
-    rawSlice: contentMd.slice(0, 4096) + JSON.stringify(data).slice(0, 4096),
-    prompt: activeModelId,
-    activeModelId,
-    variantSeed: manifest.version || '1.0.0',
+    archetype: activeVariant.id,
+    variantSeed,
   });
 
-  let compiledSlots = null;
-  let cacheHit = false;
-  const cached = await cache.get(cacheKey, { allowStale: true });
-  if (cached && cached.value && typeof cached.value === 'object' && !cached.isStale) {
-    compiledSlots = cached.value;
-    cacheHit = true;
+  // Cache setup
+  const cacheTtlMs = typeof budget.cacheTtlMs === 'number' ? budget.cacheTtlMs : 86400000;
+  const cache = createCache({ defaultTtlMs: cacheTtlMs });
+  let cacheKey = await computeContentHash({
+    context: getContext(),
+    rawSlice: contentMd.slice(0, 4096) + JSON.stringify(data).slice(0, 4096),
+    prompt: activeVariant.id,
+    activeModelId: inference.getActiveConfig().modelId || 'local-deterministic',
+    variantSeed: String(variantSeed),
+  });
+
+  // Build skeleton body reserving minHeight for zero CLS
+  const chunkMap = new Map();
+  for (const c of splitterConfig.chunks || []) {
+    chunkMap.set(c.slot || c.id, c);
   }
-
-  callHook('beforeCompile', { context, activeModelId, cacheHit });
-
-  if (!compiledSlots) {
-    const compiled = compileSlots({
-      modelHtml,
-      contentMd,
-      data,
-      meta,
-      i18n,
-      context,
-      activeModelId,
-    });
-    compiledSlots = compiled.slots;
-  }
-
-  // Validate & repair each slot deterministically
-  const validatedSlots = {};
-  const validationReport = {};
+  const skeletonSlots = {};
   for (const slotName of SLOT_NAMES) {
-    const rawSlotHtml = compiledSlots[slotName] ?? buildFallbackSlotHtml(slotName, meta);
-    const fallbackHtml = buildFallbackSlotHtml(slotName, meta);
-    const result = validateWithRepair(
-      slotName,
-      rawSlotHtml,
-      contract,
-      assets,
-      (issues, badHtml) => deterministicRepairSlot(slotName, issues, badHtml, contract, meta),
-      fallbackHtml
-    );
-    validatedSlots[slotName] = result.html;
-    validationReport[slotName] = {
-      valid: result.valid,
-      repaired: result.repaired,
-      fellBack: result.fellBack,
-      issues: result.issues,
-    };
+    skeletonSlots[slotName] = buildSkeletonSlotHtml(slotName, chunkMap.get(slotName));
   }
-
-  callHook('afterValidate', { validationReport });
-
-  // Cache validated compiled slots
-  if (!cacheHit) {
-    await cache.set(cacheKey, validatedSlots, cacheTtlMs);
-  }
-
-  const combinedBody = injectSlotsIntoModel(modelHtml, validatedSlots);
+  const skeletonBody = injectSlotsIntoModel(modelHtml, skeletonSlots);
 
   let strippedCount = 0;
   let mounted = null;
+  let hud = null;
   let revealed = false;
+  let lastAgentUsed = orchestrator.getMode() === 'multi-agent' ? 'pending' : 'single-agent';
+  const validationReport = {};
+  const chunkLatencies = {};
+  const chunkTokens = {};
+  let totalLatencyMs = 0;
+  let totalTokens = 0;
 
   const revealOnce = () => {
     if (revealed) return;
@@ -1218,19 +1323,208 @@ export async function boot(options = {}) {
   // Safety timeout so cover never hangs if iframe ready event is delayed
   const safetyTimer = setTimeout(revealOnce, 1200);
 
-  callHook('beforeMount', { activeModelId, mode });
+  let scheduler = null;
 
-  mounted = mountSandboxed(stageEl, combinedBody, {
+  const syncDiagnosticsAndHud = (overrideNote = '') => {
+    const activeCfg = inference.getActiveConfig();
+    const chunkStates = scheduler ? scheduler.getStates() : {};
+    const telemetry = inference.getTelemetry();
+
+    const snapshot = {
+      mode,
+      orchestrationMode: orchestrator.getMode(),
+      activeProvider: activeCfg.provider,
+      activeModelId: activeCfg.modelId || 'local-deterministic',
+      activeAgent: lastAgentUsed,
+      archetype: activeVariant.id,
+      variantSeed,
+      locked: isLocked,
+      cacheKey,
+      budget: budgetResult,
+      state: store.getAll(),
+      strippedCount,
+      validationReport,
+      chunkStates,
+      telemetry: {
+        provider: telemetry.provider || activeCfg.provider,
+        modelId: telemetry.modelId || activeCfg.modelId,
+        lastLatencyMs: telemetry.lastLatencyMs || 0,
+        totalLatencyMs: Math.round(totalLatencyMs),
+        totalTokens: Math.round(totalTokens),
+        calls: telemetry.calls || 0,
+        chunkLatencies,
+        chunkTokens,
+      },
+      feedback: overrideNote || undefined,
+    };
+
+    if (typeof window !== 'undefined') {
+      window.__JIT_GENUI__ = snapshot;
+    }
+
+    if (hud) {
+      hud.update({
+        mode: orchestrator.getMode(),
+        provider: telemetry.provider || activeCfg.provider || 'local-deterministic',
+        modelId: telemetry.modelId || activeCfg.modelId || 'local-deterministic',
+        activeAgent: lastAgentUsed,
+        archetype: activeVariant.id,
+        variantSeed,
+        locked: isLocked,
+        totalLatencyMs: Math.round(totalLatencyMs),
+        totalTokens: Math.round(totalTokens),
+        chunks: chunkStates,
+        feedback: overrideNote || undefined,
+      });
+    }
+  };
+
+  const runChunk = async (slotName, { signal, receipts = {}, reason = 'boot' } = {}) => {
+    const chunkDef = chunkMap.get(slotName) || {};
+    const refs = Array.isArray(chunkDef.rawRefs) ? chunkDef.rawRefs : [];
+    const sliced = resolveRawRefs(refs, { contentMd, data, assets });
+    const rawSliceMd = sliced.markdown || contentMd;
+    const rawSliceData = sliced.dataSlice !== undefined ? sliced.dataSlice : data;
+    const fallbackHtml = buildFallbackSlotHtml(slotName, meta);
+
+    // Build combined coherence receipt from upstream dependencies
+    const depIds = Array.isArray(chunkDef.dependsOn) ? chunkDef.dependsOn : [];
+    const upstreamReceipt = depIds.map((id) => receipts[id]).find(Boolean) || null;
+
+    const ctx = getContext();
+    const slotCacheKey = await computeContentHash({
+      context: ctx,
+      rawSlice: `${slotName}:${rawSliceMd.slice(0, 1024)}:${JSON.stringify(rawSliceData ?? {}).slice(0, 1024)}`,
+      prompt: `${activeVariant.id}:${slotName}`,
+      activeModelId: inference.getActiveConfig().modelId || 'local-deterministic',
+      variantSeed: String(variantSeed),
+    });
+
+    callHook('beforeCompile', { slotName, context: ctx, reason });
+
+    let resultHtml = '';
+    let resultLatency = 0;
+    let resultTokens = 0;
+
+    const cachedChunk = await cache.get(slotCacheKey, { allowStale: true });
+    if (cachedChunk && cachedChunk.value && typeof cachedChunk.value.html === 'string' && !cachedChunk.isStale && reason === 'boot') {
+      resultHtml = cachedChunk.value.html;
+      resultLatency = 0;
+      resultTokens = cachedChunk.value.tokens || 0;
+      lastAgentUsed = cachedChunk.value.agentUsed || lastAgentUsed;
+    } else {
+      const pipeResult = await orchestrator.runSlotPipeline({
+        slotName,
+        context: ctx,
+        rawSlice: sliced,
+        markdown: rawSliceMd,
+        data,
+        assets,
+        meta,
+        i18n,
+        archetype: activeVariant.id,
+        variantConfig: activeVariant,
+        coherenceReceipt: upstreamReceipt,
+        signal,
+        fallbackHtml,
+        onAgentStep(step) {
+          lastAgentUsed = step.agent || lastAgentUsed;
+          syncDiagnosticsAndHud();
+        },
+      });
+      if (signal?.aborted) return null;
+      resultHtml = pipeResult.html;
+      resultLatency = pipeResult.latencyMs || 0;
+      resultTokens = pipeResult.tokens || 0;
+      lastAgentUsed = pipeResult.agentUsed || lastAgentUsed;
+    }
+
+    const validated = validateWithRepair(
+      slotName,
+      resultHtml,
+      contract,
+      assets,
+      (issues, badHtml) => deterministicRepairSlot(slotName, issues, badHtml, contract, meta),
+      fallbackHtml
+    );
+
+    validationReport[slotName] = {
+      valid: validated.valid,
+      repaired: validated.repaired,
+      fellBack: validated.fellBack,
+      issues: validated.issues,
+    };
+
+    callHook('afterValidate', { slotName, validationReport: validationReport[slotName] });
+
+    chunkLatencies[slotName] = Math.round(resultLatency);
+    chunkTokens[slotName] = Math.round(resultTokens);
+    totalLatencyMs += resultLatency;
+    totalTokens += resultTokens;
+
+    await cache.set(
+      slotCacheKey,
+      { html: validated.html, tokens: resultTokens, agentUsed: lastAgentUsed },
+      cacheTtlMs
+    );
+
+    mounted?.updateSlot(slotName, validated.html, {
+      status: 'ready',
+      minHeight: chunkDef?.skeleton?.minHeight || '',
+    });
+
+    if (slotName === 'hero') {
+      clearTimeout(safetyTimer);
+      revealOnce();
+    }
+
+    const receipt = createCoherenceReceipt(slotName, validated.html, {
+      archetype: activeVariant.id,
+      tone: 'crisp',
+      maxTokens: splitterConfig.coherenceMaxTokens || 50,
+    });
+
+    syncDiagnosticsAndHud();
+    return receipt;
+  };
+
+  scheduler = createChunkScheduler({
+    splitterConfig,
+    onRunChunk: async (slotName, metaInfo) => runChunk(slotName, metaInfo),
+    onCancelChunk: (slotName) => {
+      syncDiagnosticsAndHud(`Cancelled pending ${slotName}`);
+    },
+    onStatusChange: () => {
+      syncDiagnosticsAndHud();
+    },
+  });
+
+  callHook('beforeMount', {
+    activeModelId: inference.getActiveConfig().modelId,
+    mode,
+    orchestrationMode: orchestrator.getMode(),
+    archetype: activeVariant.id,
+  });
+
+  mounted = mountSandboxed(stageEl, skeletonBody, {
     css: tokens,
+    variantCss: activeVariant.css || '',
+    archetype: activeVariant.id,
     title: meta.title || 'JIT-genUI Portfolio',
     tools,
     state: store.getAll(),
     onSecurityReport(stripped) {
-      strippedCount = Array.isArray(stripped) ? stripped.length : 0;
+      strippedCount += Array.isArray(stripped) ? stripped.length : 0;
     },
     onReady() {
-      clearTimeout(safetyTimer);
-      revealOnce();
+      // Trigger immediate chunk once iframe bridge is ready
+      scheduler.start();
+    },
+    onChunkVisible(slotName) {
+      scheduler.triggerViewport(slotName);
+    },
+    onChunkInteract(slotName) {
+      scheduler.triggerInteraction(slotName);
     },
     onStateChange(key, value) {
       store.set(key, value);
@@ -1268,6 +1562,7 @@ export async function boot(options = {}) {
                 ? payload
                 : '';
           store.set('selectedProject', String(id));
+          scheduler.triggerInteraction('deep-dive');
           break;
         }
         case 'copy_email': {
@@ -1295,38 +1590,100 @@ export async function boot(options = {}) {
     },
   });
 
-  const updateDiagnostics = () => {
-    if (typeof window !== 'undefined') {
-      window.__JIT_GENUI__ = {
-        mode,
-        activeModelId,
-        cacheKey,
-        cacheHit,
-        budget: budgetResult,
-        state: store.getAll(),
-        strippedCount,
-        validationReport,
-      };
+  const rerunAllChunks = async (note = '') => {
+    scheduler.cancelAll();
+    scheduler.reset();
+    totalLatencyMs = 0;
+    totalTokens = 0;
+    cacheKey = await computeContentHash({
+      context: getContext(),
+      rawSlice: contentMd.slice(0, 4096) + JSON.stringify(data).slice(0, 4096),
+      prompt: activeVariant.id,
+      activeModelId: inference.getActiveConfig().modelId || 'local-deterministic',
+      variantSeed: String(variantSeed),
+    });
+    for (const slotName of SLOT_NAMES) {
+      await scheduler.trigger(slotName, 'manual-refresh');
     }
+    syncDiagnosticsAndHud(note);
   };
+
+  if (hudRootEl && typeof document !== 'undefined') {
+    hud = mountHud({
+      rootEl: hudRootEl,
+      initialState: {
+        mode: orchestrator.getMode(),
+        provider: inference.getActiveConfig().provider || 'local-deterministic',
+        modelId: inference.getActiveConfig().modelId || 'local-deterministic',
+        activeAgent: lastAgentUsed,
+        archetype: activeVariant.id,
+        variantSeed,
+        locked: isLocked,
+        chunks: scheduler.getStates(),
+        totalLatencyMs: 0,
+        totalTokens: 0,
+      },
+      async onSwitchProvider(override) {
+        inference.setProviderOverride(override);
+        await rerunAllChunks(`Switched provider: ${override.mode}`);
+      },
+      async onReroll() {
+        variantSeed = variantSeed + 1;
+        activeVariant = selectVariant(variantsJson, variantSeed);
+        mounted?.updateCss(activeVariant.css || '', activeVariant.id);
+        await rerunAllChunks(`Variant: ${activeVariant.id} (seed ${variantSeed})`);
+      },
+      onToggleLock() {
+        isLocked = !isLocked;
+        if (isLocked) {
+          writeLockedVersion({
+            variantSeed,
+            archetype: activeVariant.id,
+            modelId: inference.getActiveConfig().modelId,
+          });
+        } else {
+          writeLockedVersion(null);
+        }
+        syncDiagnosticsAndHud(isLocked ? `Locked seed ${variantSeed}` : 'Unlocked version');
+      },
+      async onShareLink() {
+        const url = new URL(globalThis.location?.href || 'http://localhost/');
+        url.searchParams.set('variantSeed', String(variantSeed));
+        await copyTextSafely(url.href);
+        syncDiagnosticsAndHud(`Copied link: ?variantSeed=${variantSeed}`);
+        return url.href;
+      },
+      async onResetDefault() {
+        inference.clearProviderOverride();
+        await rerunAllChunks('Reverted to default provider');
+      },
+    });
+  }
 
   store.subscribe((nextState) => {
     mounted?.updateState(nextState);
-    updateDiagnostics();
+    syncDiagnosticsAndHud();
   });
 
-  updateDiagnostics();
+  syncDiagnosticsAndHud();
   if (budgetResult.degraded) {
     setStatus(`Lite mode (${budgetResult.reasons.join(', ')})`);
   }
 
   return {
     mode,
-    activeModelId,
+    orchestrationMode: orchestrator.getMode(),
+    activeModelId: inference.getActiveConfig().modelId,
+    variantSeed,
+    archetype: activeVariant.id,
     cacheKey,
     budget: budgetResult,
     store,
     mounted,
+    scheduler,
+    inference,
+    orchestrator,
+    hud,
     validationReport,
     strippedCount,
   };

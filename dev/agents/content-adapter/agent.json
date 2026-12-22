@@ -1,0 +1,14 @@
+{
+  "id": "content-adapter",
+  "role": "Content slicer & tone adapter",
+  "description": "Selects and condenses raw Seed Bundle content references (content.md, data.json) to fit the active slot, visitor context, and variant tone without fabricating facts.",
+  "promptPath": "./prompt.md",
+  "capabilities": [
+    "content-slicing",
+    "context-adaptation",
+    "fact-preservation",
+    "concise-copy"
+  ],
+  "maxTokens": 600,
+  "temperature": 0
+}

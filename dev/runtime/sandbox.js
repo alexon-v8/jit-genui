@@ -510,14 +510,49 @@ function buildBridgeScript(initialState) {
     }
   }
 
+  function observeSlots() {
+    if (typeof IntersectionObserver !== 'function') return;
+    var slots = document.querySelectorAll('[data-morph-slot]');
+    var observer = new IntersectionObserver(function (entries) {
+      for (var i = 0; i < entries.length; i++) {
+        if (entries[i].isIntersecting) {
+          var slotName = entries[i].target.getAttribute('data-morph-slot');
+          if (slotName) {
+            window.parent.postMessage({ type: 'jit-chunk-visible', slot: slotName }, '*');
+          }
+        }
+      }
+    }, { rootMargin: '200px 0px' });
+    for (var s = 0; s < slots.length; s++) {
+      observer.observe(slots[s]);
+    }
+  }
+
   document.addEventListener('click', function (event) {
     var target = event.target;
     if (!target || typeof target.closest !== 'function') return;
+    var slotEl = target.closest('[data-morph-slot]');
+    if (slotEl) {
+      var slotName = slotEl.getAttribute('data-morph-slot');
+      if (slotName) {
+        window.parent.postMessage({ type: 'jit-chunk-interact', slot: slotName }, '*');
+      }
+    }
+    var anchor = target.closest('a[href^="#"]');
+    if (anchor) {
+      var href = anchor.getAttribute('href') || '';
+      if (href.length > 1) {
+        window.parent.postMessage({ type: 'jit-chunk-interact', slot: href.slice(1) }, '*');
+      }
+    }
     var el = target.closest('[data-tool]');
     if (!el) return;
     var tool = el.getAttribute('data-tool');
     if (!tool) return;
     var payload = parsePayload(el.getAttribute('data-tool-payload'));
+    if (tool === 'select_project') {
+      window.parent.postMessage({ type: 'jit-chunk-interact', slot: 'deep-dive' }, '*');
+    }
     window.parent.postMessage({ type: 'jit-tool', tool: tool, payload: payload }, '*');
   });
 
@@ -539,11 +574,37 @@ function buildBridgeScript(initialState) {
     if (!data || typeof data !== 'object') return;
     if (data.type === 'jit-state-update') {
       applyState(data.state);
+      return;
+    }
+    if (data.type === 'jit-slot-update' && typeof data.slot === 'string' && typeof data.html === 'string') {
+      var slots = document.querySelectorAll('[data-morph-slot]');
+      for (var i = 0; i < slots.length; i++) {
+        if (slots[i].getAttribute('data-morph-slot') === data.slot) {
+          slots[i].innerHTML = data.html;
+          slots[i].setAttribute('data-chunk-state', data.status || 'ready');
+          if (data.minHeight) {
+            slots[i].style.minHeight = data.minHeight;
+          }
+        }
+      }
+      applyState(currentState);
+      return;
+    }
+    if (data.type === 'jit-css-update' && typeof data.css === 'string') {
+      var styleEl = document.getElementById('jit-variant-style');
+      if (styleEl) {
+        styleEl.textContent = data.css;
+      }
+      if (typeof data.archetype === 'string') {
+        document.documentElement.setAttribute('data-archetype', data.archetype);
+        document.documentElement.setAttribute('data-variant', data.archetype);
+      }
     }
   });
 
   function init() {
     applyState(currentState);
+    observeSlots();
     window.parent.postMessage({ type: 'jit-ready' }, '*');
   }
 
@@ -582,6 +643,8 @@ function buildBridgeScript(initialState) {
 export function mountSandboxed(iframe, bodyHtml, options = {}) {
   const {
     css = '',
+    variantCss = '',
+    archetype = 'editorial',
     title = 'JIT-genUI',
     tools = {},
     state = {},
@@ -589,6 +652,8 @@ export function mountSandboxed(iframe, bodyHtml, options = {}) {
     onToolAction,
     onStateChange,
     onReady,
+    onChunkVisible,
+    onChunkInteract,
     onSecurityReport,
   } = options;
 
@@ -604,9 +669,14 @@ export function mountSandboxed(iframe, bodyHtml, options = {}) {
   const htmlResult = sanitizeHtml(bodyHtml);
   const rawCss = typeof css === 'string' ? css : String(css ?? '');
   const safeCss = sanitizeCss(rawCss);
+  const rawVariantCss = typeof variantCss === 'string' ? variantCss : String(variantCss ?? '');
+  const safeVariantCss = sanitizeCss(rawVariantCss);
   const stripped = [...htmlResult.stripped];
   if (safeCss !== rawCss.trim()) {
     stripped.push({ type: 'sanitized-css', detail: 'tokens-css' });
+  }
+  if (safeVariantCss !== rawVariantCss.trim()) {
+    stripped.push({ type: 'sanitized-css', detail: 'variant-css' });
   }
 
   if (typeof onSecurityReport === 'function') {
@@ -617,13 +687,14 @@ export function mountSandboxed(iframe, bodyHtml, options = {}) {
   const bridgeScript = buildBridgeScript(state);
 
   const srcdoc = `<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-archetype="${escapeHtml(String(archetype || 'editorial'))}" data-variant="${escapeHtml(String(archetype || 'editorial'))}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   ${buildCspMeta(nonce)}
   <title>${escapeHtml(title)}</title>
   <style>${safeCss}</style>
+  <style id="jit-variant-style">${safeVariantCss}</style>
 </head>
 <body>
 ${htmlResult.html}
@@ -638,6 +709,20 @@ ${htmlResult.html}
 
     if (data.type === 'jit-ready') {
       if (typeof onReady === 'function') onReady();
+      return;
+    }
+
+    if (data.type === 'jit-chunk-visible') {
+      if (typeof data.slot === 'string' && typeof onChunkVisible === 'function') {
+        onChunkVisible(data.slot);
+      }
+      return;
+    }
+
+    if (data.type === 'jit-chunk-interact') {
+      if (typeof data.slot === 'string' && typeof onChunkInteract === 'function') {
+        onChunkInteract(data.slot);
+      }
       return;
     }
 
@@ -683,10 +768,42 @@ ${htmlResult.html}
     );
   };
 
+  const updateSlot = (slotName, slotHtml, slotOpts = {}) => {
+    if (destroyed || typeof slotName !== 'string') return;
+    const sanitized = sanitizeHtml(slotHtml);
+    if (sanitized.stripped.length > 0 && typeof onSecurityReport === 'function') {
+      onSecurityReport(sanitized.stripped);
+    }
+    iframe.contentWindow?.postMessage(
+      {
+        type: 'jit-slot-update',
+        slot: slotName,
+        html: sanitized.html,
+        status: slotOpts.status || 'ready',
+        minHeight: slotOpts.minHeight || '',
+      },
+      '*'
+    );
+  };
+
+  const updateCss = (nextCss, nextArchetype) => {
+    if (destroyed) return;
+    iframe.contentWindow?.postMessage(
+      {
+        type: 'jit-css-update',
+        css: sanitizeCss(typeof nextCss === 'string' ? nextCss : ''),
+        archetype: typeof nextArchetype === 'string' ? nextArchetype : undefined,
+      },
+      '*'
+    );
+  };
+
   return {
     nonce,
     stripped,
     updateState,
+    updateSlot,
+    updateCss,
     destroy,
   };
 }

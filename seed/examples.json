@@ -1,0 +1,29 @@
+{
+  "version": "1.0.0",
+  "examples": {
+    "hero": [
+      {
+        "label": "Compact profile hero",
+        "html": "<section class=\"slot-hero\" data-component=\"hero-header\"><p class=\"eyebrow\">Systems &amp; Interface Engineer · Bengaluru, India</p><h1>Aarav Nair</h1><p class=\"lead\">Local-first runtimes, sandboxed web interfaces, and zero-build tools.</p><p class=\"bio\">I design fast, resilient browser software that works offline by default and treats security boundaries as architecture rather than afterthoughts.</p><div class=\"hero-actions\"><button class=\"btn btn-primary\" type=\"button\" data-tool=\"copy_email\" data-tool-arg-email=\"aarav@jit-genui.dev\">Copy email</button><button class=\"btn\" type=\"button\" data-tool=\"toggle_compact\">Compact view</button></div></section>"
+      }
+    ],
+    "projects": [
+      {
+        "label": "Filterable project grid",
+        "html": "<section class=\"slot-projects\" data-component=\"project-grid\"><div class=\"section-head\"><h2>Selected Work</h2><span class=\"filter-indicator\">Showing all</span></div><div class=\"filter-bar\"><button class=\"chip is-active\" type=\"button\" data-tool=\"filter_projects\" data-tool-arg-filter=\"all\" aria-pressed=\"true\">All</button><button class=\"chip\" type=\"button\" data-tool=\"filter_projects\" data-tool-arg-filter=\"runtime\">runtime</button><button class=\"chip\" type=\"button\" data-tool=\"filter_projects\" data-tool-arg-filter=\"security\">security</button></div><div class=\"projects-grid\"><article class=\"project-card\" data-component=\"project-card\" data-project-id=\"jit-genui\"><div class=\"project-meta\"><span>2026</span><span>active</span></div><h3>JIT-genUI</h3><p>Zero-build, local-first generative UI runtime with instant cover painting and nonce-locked CSP iframes.</p><div class=\"tag-list\"><span class=\"tag\">runtime</span><span class=\"tag\">security</span></div><button class=\"btn btn-ghost\" type=\"button\" data-tool=\"select_project\" data-tool-arg-id=\"jit-genui\">Inspect</button></article></div></section>"
+      }
+    ],
+    "deep-dive": [
+      {
+        "label": "Architecture note article",
+        "html": "<article class=\"slot-deep-dive\" data-component=\"deep-dive-article\"><p class=\"eyebrow\">Architecture Note</p><h2>Local-First Generative UI</h2><p>A Seed Bundle splits rendering into an instant cover shell, a deterministic vanilla runtime, and a sandboxed stage.</p><ol><li><strong>Instant Cover:</strong> Pure HTML and inline CSS under 15 KB.</li><li><strong>Deterministic Runtime:</strong> ES2022 modules with SHA-256 caching.</li><li><strong>Sandboxed Stage:</strong> Contract validation and nonce-locked CSP iframes.</li></ol></article>"
+      }
+    ],
+    "footer": [
+      {
+        "label": "Contact footer bar",
+        "html": "<footer class=\"slot-footer\" data-component=\"footer-bar\"><p>Open to select collaborations — Aarav Nair.</p><nav class=\"footer-links\"><a href=\"mailto:aarav@jit-genui.dev\">Email</a><a href=\"https://github.com/jit-genui\" rel=\"noopener noreferrer\">GitHub</a><button class=\"btn btn-ghost\" type=\"button\" data-tool=\"reset_state\">Reset state</button></nav></footer>"
+      }
+    ]
+  }
+}

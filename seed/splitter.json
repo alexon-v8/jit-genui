@@ -1,0 +1,89 @@
+{
+  "version": "1.0.0",
+  "maxConcurrency": 1,
+  "defaultTimeoutMs": 8000,
+  "coherenceMaxTokens": 50,
+  "chunks": [
+    {
+      "id": "hero",
+      "slot": "hero",
+      "trigger": {
+        "type": "immediate"
+      },
+      "priority": 1,
+      "skeleton": {
+        "minHeight": "260px",
+        "label": "Loading profile..."
+      },
+      "rawRefs": [
+        "content.md#aarav-nair",
+        "data.json#/profile"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "projects",
+      "slot": "projects",
+      "trigger": {
+        "type": "viewport",
+        "rootMargin": "200px 0px"
+      },
+      "priority": 2,
+      "skeleton": {
+        "minHeight": "420px",
+        "label": "Scroll to load projects..."
+      },
+      "rawRefs": [
+        "content.md#selected-work",
+        "data.json#/projects"
+      ],
+      "dependsOn": [
+        "hero"
+      ]
+    },
+    {
+      "id": "deep-dive",
+      "slot": "deep-dive",
+      "trigger": {
+        "type": "interaction",
+        "selectors": [
+          "[data-morph-slot='deep-dive']",
+          "[data-tool='select_project']",
+          "a[href='#deep-dive']"
+        ]
+      },
+      "priority": 3,
+      "skeleton": {
+        "minHeight": "320px",
+        "label": "Click to expand architecture deep dive"
+      },
+      "rawRefs": [
+        "content.md#architecture-note",
+        "data.json#/deepDive"
+      ],
+      "dependsOn": [
+        "projects"
+      ]
+    },
+    {
+      "id": "footer",
+      "slot": "footer",
+      "trigger": {
+        "type": "idle",
+        "timeoutMs": 2500
+      },
+      "priority": 4,
+      "skeleton": {
+        "minHeight": "140px",
+        "label": "Loading links..."
+      },
+      "rawRefs": [
+        "content.md#contact",
+        "data.json#/links"
+      ],
+      "dependsOn": [
+        "hero"
+      ]
+    }
+  ]
+}

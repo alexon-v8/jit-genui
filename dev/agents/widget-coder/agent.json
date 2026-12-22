@@ -1,0 +1,14 @@
+{
+  "id": "widget-coder",
+  "role": "Declarative interactivity binder",
+  "description": "Attaches allowlisted data-tool controls and ARIA attributes to interactive slot markup while enforcing zero-script sandboxing rules.",
+  "promptPath": "./prompt.md",
+  "capabilities": [
+    "tool-binding",
+    "aria-accessibility",
+    "state-sync",
+    "sanitization-safe-markup"
+  ],
+  "maxTokens": 500,
+  "temperature": 0
+}

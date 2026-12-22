@@ -1,0 +1,10 @@
+{
+  "id": "local-deterministic-default",
+  "provider": "local-deterministic",
+  "label": "Offline Deterministic Compiler",
+  "modelType": "deterministic",
+  "weightPaths": [],
+  "webllmRuntimeUrl": "",
+  "transformersRuntimeUrl": "",
+  "notes": "Zero-download offline fallback configuration. Replace or add sibling configs under /dev/AIs/ to wire local weights, WebLLM, Transformers.js, or remote OpenAI-compatible endpoints."
+}

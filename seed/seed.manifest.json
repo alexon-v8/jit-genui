@@ -23,6 +23,10 @@
     "budget": "./budget.json",
     "i18n": "./i18n.json",
     "hooks": "./hooks.js",
-    "tools": "./tools.json"
+    "tools": "./tools.json",
+    "splitter": "./splitter.json",
+    "components": "./components.json",
+    "examples": "./examples.json",
+    "variants": "./variants.json"
   }
 }
