@@ -1,0 +1,33 @@
+{
+  "default": "en",
+  "en": {
+    "eyebrow": "Systems & Interface Engineer",
+    "projectsHeading": "Selected Work",
+    "deepDiveHeading": "Architecture Note",
+    "footerHeading": "Contact",
+    "filterAll": "All",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "toggleTheme": "Toggle theme",
+    "toggleCompact": "Compact view",
+    "copyEmail": "Copy email",
+    "emailCopied": "Email copied",
+    "resetState": "Reset",
+    "footerNote": "Built zero-build and local-first with JIT-genUI."
+  },
+  "es": {
+    "eyebrow": "Ingeniero de Sistemas e Interfaces",
+    "projectsHeading": "Proyectos Destacados",
+    "deepDiveHeading": "Nota de Arquitectura",
+    "footerHeading": "Contacto",
+    "filterAll": "Todos",
+    "themeLight": "Claro",
+    "themeDark": "Oscuro",
+    "toggleTheme": "Cambiar tema",
+    "toggleCompact": "Vista compacta",
+    "copyEmail": "Copiar correo",
+    "emailCopied": "Correo copiado",
+    "resetState": "Restablecer",
+    "footerNote": "Construido sin compilación y local-first con JIT-genUI."
+  }
+}

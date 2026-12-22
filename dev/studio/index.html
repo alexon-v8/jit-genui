@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JIT-genUI Visual Studio</title>
+  <link rel="stylesheet" href="./studio.css" />
+</head>
+<body>
+  <div id="studio-app">
+    <header id="studio-toolbar" role="banner">
+      <div class="toolbar-brand">
+        <span class="brand-badge">JIT-genUI</span>
+        <span class="brand-sub">Studio</span>
+      </div>
+
+      <div class="toolbar-group">
+        <label class="toolbar-label" for="studio-project-name">Project</label>
+        <input
+          id="studio-project-name"
+          type="text"
+          value="jit-genui-site"
+          spellcheck="false"
+          autocomplete="off"
+          aria-label="Project name"
+        />
+      </div>
+
+      <div class="toolbar-group">
+        <label class="toolbar-label" for="studio-template">Template</label>
+        <select id="studio-template" aria-label="Starter template">
+          <option value="beginner-4-file">Beginner 4-File</option>
+          <option value="power-multi-agent">Power Multi-Agent</option>
+        </select>
+      </div>
+
+      <div class="toolbar-group">
+        <label class="toolbar-label" for="studio-persona">Persona</label>
+        <select id="studio-persona" aria-label="Persona simulator">
+          <option value="default">Default</option>
+          <option value="recruiter">Recruiter</option>
+          <option value="engineer-dark">Engineer Dark</option>
+          <option value="mobile-save-data">Mobile Save-Data</option>
+          <option value="hostile-xss">Hostile XSS</option>
+        </select>
+      </div>
+
+      <div class="toolbar-spacer"></div>
+
+      <div class="toolbar-actions">
+        <button id="studio-run-audit" type="button" class="btn btn-secondary">
+          Run Security Audit
+        </button>
+        <button id="studio-export-zip" type="button" class="btn btn-primary">
+          Export ZIP
+        </button>
+      </div>
+    </header>
+
+    <main id="studio-workspace">
+      <aside id="studio-sidebar" aria-label="Seed files and splitter chunks">
+        <section class="sidebar-section">
+          <div class="sidebar-header">
+            <h2 class="sidebar-title">Seed Files</h2>
+          </div>
+          <div id="studio-file-tree" class="file-tree" role="tree"></div>
+        </section>
+
+        <section class="sidebar-section sidebar-section-grow">
+          <div class="sidebar-header">
+            <h2 class="sidebar-title">Splitter Chunks</h2>
+            <button id="studio-add-chunk" type="button" class="btn btn-xs btn-secondary">
+              + Add Slot/Chunk
+            </button>
+          </div>
+          <div id="studio-chunk-list" class="chunk-list"></div>
+        </section>
+      </aside>
+
+      <section id="studio-center" aria-label="Workspace editor">
+        <nav class="studio-tabs" role="tablist">
+          <button
+            type="button"
+            class="studio-tab-btn active"
+            role="tab"
+            aria-selected="true"
+            aria-controls="tab-slots"
+            data-tab="slots"
+          >
+            Slot &amp; Splitter Designer
+          </button>
+          <button
+            type="button"
+            class="studio-tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="tab-models"
+            data-tab="models"
+          >
+            AI &amp; Weights Picker
+          </button>
+          <button
+            type="button"
+            class="studio-tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="tab-agents"
+            data-tab="agents"
+          >
+            Agents &amp; Specs
+          </button>
+        </nav>
+
+        <div class="studio-tab-panels">
+          <div id="tab-slots" class="studio-tab-panel active" role="tabpanel"></div>
+          <div id="tab-models" class="studio-tab-panel" role="tabpanel" hidden></div>
+          <div id="tab-agents" class="studio-tab-panel" role="tabpanel" hidden></div>
+        </div>
+      </section>
+
+      <section id="studio-preview-pane" aria-label="Live sandboxed preview">
+        <div class="preview-header">
+          <span class="preview-title">Live Sandboxed Preview</span>
+          <div class="preview-controls">
+            <span id="studio-preview-telemetry" class="telemetry-badge">0ms · 0 slots</span>
+            <button id="studio-replay-cover" type="button" class="btn btn-xs btn-secondary">
+              Replay Cover
+            </button>
+          </div>
+        </div>
+        <div class="preview-frame-wrap">
+          <iframe
+            id="studio-preview-frame"
+            title="JIT-genUI Live Preview"
+            sandbox="allow-scripts"
+          ></iframe>
+        </div>
+      </section>
+    </main>
+
+    <section id="studio-drawer" class="collapsed" aria-label="Security audit and diagnostics">
+      <button id="studio-drawer-toggle" type="button" class="drawer-toggle" aria-expanded="false">
+        <span class="drawer-title">Security Audit &amp; Diagnostics</span>
+        <span class="drawer-hint">Click to toggle</span>
+      </button>
+      <div id="studio-drawer-body" class="drawer-body"></div>
+    </section>
+  </div>
+
+  <script type="module" src="./studio.js?v=3"></script>
+</body>
+</html>

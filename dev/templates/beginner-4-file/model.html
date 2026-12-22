@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Starter Portfolio — JIT-genUI</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fafaf9;
+      --fg: #1c1917;
+      --muted: #57534e;
+      --border: #e7e5e4;
+      --accent: #0f766e;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0c0a09;
+        --fg: #f5f5f4;
+        --muted: #a8a29e;
+        --border: #292524;
+        --accent: #2dd4bf;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.6;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 3rem 1.25rem;
+      display: grid;
+      gap: 2.5rem;
+    }
+    section[data-morph-slot] {
+      padding-bottom: 1.5rem;
+      border-bottom: 1px solid var(--border);
+    }
+    section[data-morph-slot="footer"] {
+      border-bottom: none;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <section data-morph-slot="hero" aria-label="Hero">
+      <h1>Loading profile...</h1>
+      <p>Preparing your portfolio.</p>
+    </section>
+
+    <section data-morph-slot="projects" aria-label="Projects">
+      <h2>Selected Work</h2>
+    </section>
+
+    <section data-morph-slot="deep-dive" aria-label="Deep Dive">
+      <h2>About &amp; Approach</h2>
+      <p>Details will appear here.</p>
+    </section>
+
+    <section data-morph-slot="footer" aria-label="Footer">
+      <p>Contact</p>
+    </section>
+  </main>
+</body>
+</html>

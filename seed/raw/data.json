@@ -1,101 +1,101 @@
 {
   "profile": {
-    "name": "Aarav Nair",
-    "role": "Systems & Interface Engineer",
-    "location": "Bengaluru, India",
-    "tagline": "Local-first runtimes, sandboxed web interfaces, and zero-build tools.",
-    "bio": "I design fast, resilient browser software that works offline by default and treats security boundaries as architecture rather than afterthoughts. My work focuses on deterministic rendering, small byte budgets, and calm editorial typography.",
-    "email": "aarav@jit-genui.dev",
-    "availability": "Open to select collaborations"
+    "name": "JIT-genUI",
+    "role": "Zero-Build, Local-First Generative UI Runtime",
+    "location": "Browser-Native · ES2022",
+    "tagline": "Instant <15KB static cover, sandboxed CSP iframes, and progressive 4-file to multi-agent authoring.",
+    "bio": "You are viewing a live JIT-genUI Seed Bundle. It paints an instant static cover in under 50 ms, then compiles and mounts contract-validated slots offline by default—with optional Hugging Face or local WebGPU weights.",
+    "email": "hello@jit-genui.dev",
+    "availability": "MIT Licensed · Zero Dependencies"
   },
   "projects": [
     {
-      "id": "jit-genui",
-      "title": "JIT-genUI",
-      "summary": "Zero-build, local-first generative UI runtime with instant cover painting, nonce-locked CSP iframes, contract validation, and IndexedDB content-addressed caching.",
-      "tags": ["runtime", "security", "local-first"],
+      "id": "beginner-4-file",
+      "title": "Beginner 4-File Mode",
+      "summary": "Start with seed.manifest.json, provider.json, model.html, and raw/content.md. Edit Markdown and reload with zero build step.",
+      "tags": ["quickstart", "zero-build", "4-files"],
+      "year": 2026,
+      "status": "ready",
+      "link": "https://alexon-v8.github.io/jit-genui/",
+      "highlights": [
+        "Only 4 files required to ship a live site",
+        "4 data-morph-slot anchors (hero, projects, deep-dive, footer)",
+        "Deterministic offline compiler out of the box"
+      ]
+    },
+    {
+      "id": "power-multi-agent",
+      "title": "Power-User Multi-Agent Mode",
+      "summary": "Scale to lazy chunk splitting (immediate, viewport, interaction, idle), strict contract.json invariants, and reactive data-tool events.",
+      "tags": ["splitter", "contracts", "multi-agent"],
       "year": 2026,
       "status": "active",
-      "link": "https://github.com/jit-genui/jit-genui",
+      "link": "https://alexon-v8.github.io/jit-genui/dev/studio/",
       "highlights": [
-        "Instant <15KB inline-CSS cover shell",
-        "Strict sandboxed iframe with per-mount CSP nonce",
-        "Deterministic offline compiler and repair loop"
+        "Per-slot byte, node, and selector contracts",
+        "Declarative data-tool postMessage bridge",
+        "SHA-256 content-addressed IndexedDB cache"
       ]
     },
     {
-      "id": "delta-dom",
-      "title": "delta-dom",
-      "summary": "Sub-millisecond keyed DOM reconciler for streaming HTML fragments under strict byte and node budgets without layout thrash.",
-      "tags": ["runtime", "performance"],
+      "id": "byo-model",
+      "title": "Bring Your Own Model",
+      "summary": "Use local-deterministic offline, or plug in a Hugging Face repo (?model=hf:owner/repo), local weights (webkitdirectory), or /dev/AIs/default.json.",
+      "tags": ["huggingface", "local-weights", "webgpu"],
       "year": 2026,
       "status": "shipped",
-      "link": "https://github.com/jit-genui/delta-dom",
+      "link": "https://github.com/alexon-v8/jit-genui",
       "highlights": [
-        "Zero-allocation text node diffing",
-        "Budget-aware frame batching",
-        "2.1 KB minified with zero dependencies"
+        "Runtime HUD model & fallback chain switcher",
+        "Zero hardcoded API keys or backend proxies",
+        "Graceful fallback to static-fallback.html"
       ]
     },
     {
-      "id": "slot-contract",
-      "title": "slot-contract",
-      "summary": "Lightweight CSS-selector and byte-budget validator that enforces structural invariants before untrusted or model-generated markup mounts.",
-      "tags": ["security", "tooling"],
-      "year": 2025,
+      "id": "visual-studio",
+      "title": "Visual Studio & CI/CD",
+      "summary": "Author Seed Bundles visually in /dev/studio/ and validate security, contracts, personas, and resilience with node dev/tests/runner.mjs.",
+      "tags": ["studio", "security", "ci-cd"],
+      "year": 2026,
       "status": "shipped",
-      "link": "https://github.com/jit-genui/slot-contract",
+      "link": "https://alexon-v8.github.io/jit-genui/dev/studio/",
       "highlights": [
-        "Browser DOMParser plus Node fallback",
-        "Forbidden regex pattern checks",
-        "Verified asset allowlist enforcement"
-      ]
-    },
-    {
-      "id": "paper-tokens",
-      "title": "paper-tokens",
-      "summary": "Editorial design-token stylesheet system producing zero-runtime CSS custom properties for light, dark, and compact reading modes.",
-      "tags": ["design-systems", "local-first"],
-      "year": 2025,
-      "status": "maintained",
-      "link": "https://github.com/jit-genui/paper-tokens",
-      "highlights": [
-        "System font stacks only — zero remote web fonts",
-        "WCAG AA contrast pairs for light and dark themes",
-        "Data-attribute state switching without JS classes"
+        "17 automated pre-deployment checks",
+        "Per-mount CSP nonce & XSS sanitization",
+        "Automated GitHub Pages deployment"
       ]
     }
   ],
   "deepDive": {
-    "title": "Local-First Generative UI",
+    "title": "Why & How JIT-genUI Works",
     "subtitle": "Architecture Note",
-    "summary": "How JIT-genUI pairs an instant static cover with a sandboxed, contract-validated runtime that works entirely offline.",
+    "summary": "From 4-file beginner quickstart to sandboxed, contract-validated multi-agent UI.",
     "paragraphs": [
-      "Local-first generative UI flips the usual loading order. Instead of shipping a heavy framework bundle and waiting on remote APIs before painting anything meaningful, a Seed Bundle splits the experience into three layers: an instant cover shell, a deterministic runtime, and a sandboxed stage.",
-      "The cover paints in under 50 ms using pure HTML and inline CSS under 15 KB. Once the vanilla ES2022 runtime boots, it evaluates hardware and save-data budgets, computes a SHA-256 content hash over the visitor context and raw slice, and checks IndexedDB before compiling slots.",
-      "Every generated or compiled slot passes through a two-layer defense: HTML escaping and sanitization inside sandbox.js, followed by per-slot contract verification in validator.js. Interactive controls communicate only through allowlisted data-tool events over a narrow postMessage bridge."
+      "Traditional web apps ship heavy framework bundles and wait on remote APIs before painting anything meaningful. JIT-genUI flips the loading order into three layers: an instant <15 KB cover.html shell, a vanilla ES2022 deterministic runtime, and a sandboxed iframe stage.",
+      "The cover paints in under 50 ms. Once the runtime boots, it evaluates hardware and save-data budgets, hashes the visitor context and raw slice with SHA-256, and checks IndexedDB before compiling slots.",
+      "Every slot passes through two-layer defense: HTML escaping and sanitization in sandbox.js, followed by per-slot contract verification in validator.js. Interactive elements emit allowlisted data-tool events over a narrow postMessage bridge."
     ],
     "principles": [
       "Zero build steps, zero runtime dependencies",
-      "Instant visual shell with seamless cross-fade",
+      "Instant <15KB visual shell with seamless cross-fade",
       "Defense-in-depth: escape, sanitize, validate, isolate",
-      "Graceful degradation to pure static HTML"
+      "Progressive complexity: 4-file mode to multi-agent"
     ]
   },
   "links": [
     {
-      "label": "Email",
-      "href": "mailto:aarav@jit-genui.dev",
-      "kind": "email"
-    },
-    {
-      "label": "GitHub",
-      "href": "https://github.com/jit-genui",
+      "label": "Live Demo",
+      "href": "https://alexon-v8.github.io/jit-genui/",
       "kind": "external"
     },
     {
-      "label": "JIT-genUI Spec",
-      "href": "https://jit-genui.dev",
+      "label": "Visual Studio",
+      "href": "https://alexon-v8.github.io/jit-genui/dev/studio/",
+      "kind": "external"
+    },
+    {
+      "label": "GitHub",
+      "href": "https://github.com/alexon-v8/jit-genui",
       "kind": "external"
     }
   ]

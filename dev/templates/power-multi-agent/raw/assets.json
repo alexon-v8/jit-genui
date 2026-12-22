@@ -1,0 +1,18 @@
+{
+  "version": "1.0.0",
+  "verified": [
+    {
+      "id": "avatar-pixel-teal",
+      "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkWPjfDwAE6wJi0lT/7QAAAABJRU5ErkJggg==",
+      "alt": "Teal editorial accent swatch",
+      "mime": "image/png"
+    },
+    {
+      "id": "surface-paper-swatch",
+      "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP89OnTfwAJcAPoZ8v2JwAAAABJRU5ErkJggg==",
+      "alt": "Warm paper background swatch",
+      "mime": "image/png"
+    }
+  ],
+  "note": "Offline-safe verified asset allowlist. Uses inline base64 PNG data URIs only; zero external CDNs or remote image hosts."
+}

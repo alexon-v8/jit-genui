@@ -1,0 +1,7 @@
+{
+  "respectSaveData": true,
+  "minDeviceMemoryGB": 2,
+  "minHardwareConcurrency": 2,
+  "maxCompileMs": 1500,
+  "cacheTtlMs": 86400000
+}

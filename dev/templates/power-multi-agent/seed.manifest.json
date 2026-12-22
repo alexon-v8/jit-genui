@@ -1,0 +1,26 @@
+{
+  "name": "power-multi-agent-portfolio",
+  "version": "1.0.0",
+  "description": "Full split-chunk, multi-agent portfolio Seed Bundle for JIT-genUI.",
+  "mode": "adaptive",
+  "provider": "./provider.json",
+  "model": "./model.html",
+  "raw": {
+    "content": "./raw/content.md",
+    "data": "./raw/data.json",
+    "assets": "./raw/assets.json"
+  },
+  "controls": {
+    "cover": "./cover.html",
+    "fallback": "./fallback.html",
+    "tokens": "./tokens.css",
+    "meta": "./meta.json",
+    "contract": "./contract.json",
+    "stateSchema": "./state.schema.json",
+    "budget": "./budget.json",
+    "i18n": "./i18n.json",
+    "tools": "./tools.json",
+    "splitter": "./splitter.json",
+    "variants": "./variants.json"
+  }
+}

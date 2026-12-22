@@ -1,37 +1,35 @@
-# Aarav Nair
+# JIT-genUI
 
-Systems & Interface Engineer — building local-first runtimes, sandboxed web interfaces, and zero-build tools.
+Zero-build, local-first generative UI runtime — instant static cover, sandboxed CSP iframes, and deterministic offline compilation.
 
-I design fast, resilient browser software that works offline by default and treats security boundaries as architecture rather than afterthoughts. My work focuses on deterministic rendering, small byte budgets, and calm editorial typography.
+You are looking at a live JIT-genUI Seed Bundle. It paints an instant `<15 KB` cover in under 50 ms, then progressively compiles and mounts each slot (`hero`, `projects`, `deep-dive`, `footer`) inside isolated, contract-validated sandboxes.
 
 ## Selected Work
 
-### jit-genui
-Zero-build, local-first generative UI runtime with instant cover rendering, nonce-locked CSP iframes, contract validation, and IndexedDB content-addressed caching. Built in vanilla ES2022 with zero external dependencies.
+### Beginner 4-File Mode
+Start with JIT-genUI's minimal 4-file bundle (`seed.manifest.json`, `provider.json`, `model.html`, `raw/content.md`). Edit Markdown and reload—zero `npm install`, zero bundler.
 
-### delta-dom
-Sub-millisecond keyed DOM reconciler for streaming HTML fragments under strict byte and node budgets. Designed for progressive slot mounting without layout thrash.
+### Power-User Multi-Agent Mode
+Scale up with `splitter.json` lazy chunking (`immediate`, `viewport`, `interaction`, `idle`), `contract.json` invariants, and `tools.json` reactive `data-tool` events.
 
-### slot-contract
-Lightweight CSS-selector and byte-budget validator that guarantees structural invariants before untrusted or model-generated markup reaches the viewport.
+### Bring Your Own Model
+Run `local-deterministic` offline, or connect a Hugging Face repo (`?model=hf:owner/repo`), local weights (`webkitdirectory`), or `/dev/AIs/default.json`.
 
-### paper-tokens
-Editorial design-token stylesheet generator outputting zero-runtime CSS custom properties for light, dark, and compact reading modes using system font stacks.
+### Visual Studio
+Inspect, edit, and preview Seed Bundles live in the browser at `/dev/studio/` with built-in persona and resilience testing.
 
 ## Architecture Note
 
-Local-first generative UI flips the usual loading order. Instead of shipping a heavy framework bundle and waiting on remote APIs before painting anything meaningful, a Seed Bundle splits the experience into three layers:
+Why use JIT-genUI? Traditional web apps ship heavy JS bundles and block on remote APIs. JIT-genUI flips the loading order into three progressive layers:
 
-1. **Instant Cover (`cover.html`)**: A pure HTML and inline-CSS shell under 15 KB that paints immediately in under 50 ms. No scripts, no external requests.
-2. **Deterministic Runtime (`dev/runtime/`)**: Vanilla ES2022 modules load the manifest, verify visitor budgets, apply SHA-256 content-addressed caching, and compile slots deterministically when no live model is present.
-3. **Sandboxed Stage (`sandbox.js`)**: Generated or compiled HTML passes through a strict sanitizer and contract validator, then mounts inside an isolated `sandbox="allow-scripts"` iframe protected by a fresh per-mount CSP nonce.
-
-When interactivity is needed, elements emit declarative `data-tool` messages across a narrow postMessage bridge. The parent validates every tool name against `tools.json`, updates the schema-backed reactive store, and pushes minimal state updates back down.
+1. **Instant Cover (`cover.html`)**: Pure HTML and inline CSS under 15 KB that paints immediately in under 50 ms with zero scripts.
+2. **Deterministic Runtime (`dev/runtime/`)**: Vanilla ES2022 modules load the manifest, enforce hardware/save-data budgets, cache via SHA-256 in IndexedDB, and compile slots deterministically offline.
+3. **Sandboxed Stage (`sandbox.js`)**: Every slot is escaped, sanitized, validated against `contract.json`, and mounted in a `sandbox="allow-scripts"` iframe with a fresh per-mount CSP nonce.
 
 ## Contact
 
-Available for systems engineering, runtime architecture, and design-engineering collaborations.
+Explore the source, launch the Visual Studio, or run the 17-check pre-deployment suite (`node dev/tests/runner.mjs`).
 
-- Email: [aarav@jit-genui.dev](mailto:aarav@jit-genui.dev)
-- GitHub: [github.com/jit-genui](https://github.com/jit-genui)
-- Web: [jit-genui.dev](https://jit-genui.dev)
+- Live Demo: [alexon-v8.github.io/jit-genui](https://alexon-v8.github.io/jit-genui/)
+- Visual Studio: [alexon-v8.github.io/jit-genui/dev/studio](https://alexon-v8.github.io/jit-genui/dev/studio/)
+- GitHub: [github.com/alexon-v8/jit-genui](https://github.com/alexon-v8/jit-genui)

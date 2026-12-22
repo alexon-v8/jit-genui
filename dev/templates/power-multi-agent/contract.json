@@ -1,0 +1,33 @@
+{
+  "version": "1.0.0",
+  "slots": {
+    "hero": {
+      "mustContain": ["h1", "p"],
+      "maxNodes": 80,
+      "maxBytes": 16384,
+      "forbidPatterns": ["<script\\b", "<iframe\\b", "javascript:", "\\bonerror\\s*="],
+      "requireVerifiedAssets": true
+    },
+    "projects": {
+      "mustContain": ["h2"],
+      "maxNodes": 220,
+      "maxBytes": 49152,
+      "forbidPatterns": ["<script\\b", "<iframe\\b", "javascript:", "\\bonerror\\s*="],
+      "requireVerifiedAssets": true
+    },
+    "deep-dive": {
+      "mustContain": ["h2", "p"],
+      "maxNodes": 160,
+      "maxBytes": 32768,
+      "forbidPatterns": ["<script\\b", "<iframe\\b", "javascript:", "\\bonerror\\s*="],
+      "requireVerifiedAssets": true
+    },
+    "footer": {
+      "mustContain": ["p"],
+      "maxNodes": 80,
+      "maxBytes": 16384,
+      "forbidPatterns": ["<script\\b", "<iframe\\b", "javascript:", "\\bonerror\\s*="],
+      "requireVerifiedAssets": true
+    }
+  }
+}

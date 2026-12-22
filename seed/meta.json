@@ -1,7 +1,7 @@
 {
-  "title": "Aarav Nair — Systems & Interface Engineer",
-  "description": "Developer portfolio showcasing local-first runtimes, sandboxed generative UI, and editorial web systems.",
-  "author": "Aarav Nair",
+  "title": "JIT-genUI — Zero-Build, Local-First Generative UI Runtime",
+  "description": "Live interactive demo and homepage for JIT-genUI: instant <15KB cover, sandboxed CSP iframes, contract-validated slots, and progressive 4-file to multi-agent authoring.",
+  "author": "JIT-genUI",
   "version": "1.0.0",
   "license": "MIT",
   "defaultTheme": "light"

@@ -1,0 +1,11 @@
+{
+  "name": "beginner-4-file-portfolio",
+  "version": "1.0.0",
+  "description": "Minimal 4-file Starter Seed Bundle for JIT-genUI.",
+  "mode": "adaptive",
+  "provider": "./provider.json",
+  "model": "./model.html",
+  "raw": {
+    "content": "./raw/content.md"
+  }
+}

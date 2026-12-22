@@ -1,0 +1,102 @@
+{
+  "profile": {
+    "name": "Aarav Nair",
+    "role": "Systems & Interface Engineer",
+    "location": "Bengaluru, India",
+    "tagline": "Local-first runtimes, sandboxed web interfaces, and zero-build tools.",
+    "bio": "I design fast, resilient browser software that works offline by default and treats security boundaries as architecture rather than afterthoughts. My work focuses on deterministic rendering, small byte budgets, and calm editorial typography.",
+    "email": "aarav@jit-genui.dev",
+    "availability": "Open to select collaborations"
+  },
+  "projects": [
+    {
+      "id": "jit-genui",
+      "title": "JIT-genUI",
+      "summary": "Zero-build, local-first generative UI runtime with instant cover painting, nonce-locked CSP iframes, contract validation, and IndexedDB content-addressed caching.",
+      "tags": ["runtime", "security", "local-first"],
+      "year": 2026,
+      "status": "active",
+      "link": "https://github.com/jit-genui/jit-genui",
+      "highlights": [
+        "Instant <15KB inline-CSS cover shell",
+        "Strict sandboxed iframe with per-mount CSP nonce",
+        "Deterministic offline compiler and repair loop"
+      ]
+    },
+    {
+      "id": "delta-dom",
+      "title": "delta-dom",
+      "summary": "Sub-millisecond keyed DOM reconciler for streaming HTML fragments under strict byte and node budgets without layout thrash.",
+      "tags": ["runtime", "performance"],
+      "year": 2026,
+      "status": "shipped",
+      "link": "https://github.com/jit-genui/delta-dom",
+      "highlights": [
+        "Zero-allocation text node diffing",
+        "Budget-aware frame batching",
+        "2.1 KB minified with zero dependencies"
+      ]
+    },
+    {
+      "id": "slot-contract",
+      "title": "slot-contract",
+      "summary": "Lightweight CSS-selector and byte-budget validator that enforces structural invariants before untrusted or model-generated markup mounts.",
+      "tags": ["security", "tooling"],
+      "year": 2025,
+      "status": "shipped",
+      "link": "https://github.com/jit-genui/slot-contract",
+      "highlights": [
+        "Browser DOMParser plus Node fallback",
+        "Forbidden regex pattern checks",
+        "Verified asset allowlist enforcement"
+      ]
+    },
+    {
+      "id": "paper-tokens",
+      "title": "paper-tokens",
+      "summary": "Editorial design-token stylesheet system producing zero-runtime CSS custom properties for light, dark, and compact reading modes.",
+      "tags": ["design-systems", "local-first"],
+      "year": 2025,
+      "status": "maintained",
+      "link": "https://github.com/jit-genui/paper-tokens",
+      "highlights": [
+        "System font stacks only — zero remote web fonts",
+        "WCAG AA contrast pairs for light and dark themes",
+        "Data-attribute state switching without JS classes"
+      ]
+    }
+  ],
+  "deepDive": {
+    "title": "Local-First Generative UI",
+    "subtitle": "Architecture Note",
+    "summary": "How JIT-genUI pairs an instant static cover with a sandboxed, contract-validated runtime that works entirely offline.",
+    "paragraphs": [
+      "Local-first generative UI flips the usual loading order. Instead of shipping a heavy framework bundle and waiting on remote APIs before painting anything meaningful, a Seed Bundle splits the experience into three layers: an instant cover shell, a deterministic runtime, and a sandboxed stage.",
+      "The cover paints in under 50 ms using pure HTML and inline CSS under 15 KB. Once the vanilla ES2022 runtime boots, it evaluates hardware and save-data budgets, computes a SHA-256 content hash over the visitor context and raw slice, and checks IndexedDB before compiling slots.",
+      "Every generated or compiled slot passes through a two-layer defense: HTML escaping and sanitization inside sandbox.js, followed by per-slot contract verification in validator.js. Interactive controls communicate only through allowlisted data-tool events over a narrow postMessage bridge."
+    ],
+    "principles": [
+      "Zero build steps, zero runtime dependencies",
+      "Instant visual shell with seamless cross-fade",
+      "Defense-in-depth: escape, sanitize, validate, isolate",
+      "Graceful degradation to pure static HTML"
+    ]
+  },
+  "links": [
+    {
+      "label": "Email",
+      "href": "mailto:aarav@jit-genui.dev",
+      "kind": "email"
+    },
+    {
+      "label": "GitHub",
+      "href": "https://github.com/jit-genui",
+      "kind": "external"
+    },
+    {
+      "label": "JIT-genUI Spec",
+      "href": "https://jit-genui.dev",
+      "kind": "external"
+    }
+  ]
+}
