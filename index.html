@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Aarav Nair — Systems &amp; Interface Engineer | JIT-genUI</title>
-  <meta name="description" content="Zero-build, local-first generative UI developer portfolio powered by JIT-genUI.">
+  <title>JIT-genUI — Static-First, Zero-Dependency Generative UI</title>
+  <meta name="description" content="Ship websites as portable Seed Bundles that compile lazily in the browser using your choice of local weights, Hugging Face WebGPU, BYOK, or offline deterministic templates.">
   <meta name="color-scheme" content="light dark">
   <style>
     *, *::before, *::after { box-sizing: border-box; }
@@ -21,12 +21,55 @@
     @media (prefers-color-scheme: dark) {
       html, body { background: #111214; color: #f0efe9; }
     }
+    .jit-topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 40px;
+      z-index: 15;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 16px;
+      background: #0d1117;
+      color: #e6edf3;
+      border-bottom: 1px solid #30363d;
+      font-size: 13px;
+    }
+    .jit-topbar-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .jit-topbar-brand strong { color: #58a6ff; font-weight: 600; white-space: nowrap; }
+    .jit-topbar-brand span { color: #8b949e; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .jit-topbar-links { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+    .jit-topbar-links a {
+      color: #e6edf3;
+      text-decoration: none;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid #30363d;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .jit-topbar-links a.primary {
+      background: #238636;
+      border-color: #2ea043;
+      color: #ffffff;
+    }
     #jit-cover,
     #jit-stage {
       position: fixed;
-      inset: 0;
+      top: 40px;
+      left: 0;
+      right: 0;
+      bottom: 0;
       width: 100%;
-      height: 100%;
+      height: calc(100% - 40px);
       border: 0;
       display: block;
       transition: opacity 280ms ease;
@@ -87,6 +130,16 @@
   </style>
 </head>
 <body>
+  <header class="jit-topbar" aria-label="JIT-genUI overview">
+    <div class="jit-topbar-brand">
+      <strong>JIT-genUI</strong>
+      <span>Static-first, zero-dependency Just-in-Time Generative UI runtime &amp; Studio</span>
+    </div>
+    <nav class="jit-topbar-links">
+      <a class="primary" href="./dev/studio/index.html">Open Visual Studio</a>
+      <a href="https://github.com/alexon-v8/jit-genui" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+  </header>
   <iframe id="jit-cover" src="./seed/cover.html" title="Loading portfolio"></iframe>
   <iframe id="jit-stage" title="JIT-genUI Portfolio" sandbox="allow-scripts"></iframe>
   <div id="jit-status" aria-live="polite" hidden></div>

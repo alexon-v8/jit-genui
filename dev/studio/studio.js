@@ -134,7 +134,10 @@ function getSlotNames() {
   const matches = [...modelHtml.matchAll(/data-morph-slot=["']([^"']+)["']/g)];
   const fromModel = matches.map((m) => m[1]);
   const splitter = safeJsonParse(workspaceState.files['splitter.json'], {});
-  const fromSplitter = Object.keys(splitter.chunks || {});
+  const chunks = splitter.chunks;
+  const fromSplitter = Array.isArray(chunks)
+    ? chunks.map((c) => c.slot || c.id).filter(Boolean)
+    : Object.keys(chunks || {});
   return Array.from(new Set([...fromModel, ...fromSplitter]));
 }
 

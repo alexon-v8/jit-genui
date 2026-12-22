@@ -559,3 +559,18 @@ input.code-input {
     border-right: none;
   }
 }
+
+/* Studio UI/UX Polish */
+.studio-tab-panel[hidden] { display: none !important; }
+#studio-drawer.is-open {
+  height: 240px;
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+}
+#studio-drawer.is-open #studio-drawer-body {
+  display: block;
+  overflow-y: auto;
+  flex: 1;
+  padding: 12px 16px;
+}
