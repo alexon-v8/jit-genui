@@ -10,9 +10,21 @@
  *   never in localStorage or URL query parameters.
  */
 
+import {
+  cleanStreamOutput,
+  parseSseStream,
+  createCallbackStream,
+  estimateTokens,
+} from './streamer.js';
+
 const SESSION_API_KEY = 'jit_genui_api_key';
 const MODEL_CACHE_NAME = 'jit-genui-models';
+const SYNTHESIS_MODES = Object.freeze(['freeform', 'hybrid-stream', 'slot-strict']);
+const LIVE_AI_PROVIDERS = new Set(['local-server', 'huggingface', 'proxy', 'byok']);
+const LOCAL_SERVER_CORS_FIX =
+  'Start Ollama with CORS enabled: `OLLAMA_ORIGINS=* ollama serve`. If calling localhost from an https:// page (such as GitHub Pages), check your browser Private Network Access (PNA) / localhost / mixed-content permission (Safari is stricter than Chrome).';
 const DEFAULT_FALLBACK_CHAIN = Object.freeze([
+  'local-server',
   'huggingface',
   'local-weights',
   'proxy',
@@ -114,6 +126,192 @@ export function parseHuggingFaceRef(input) {
   return { valid: false, repoId: '', url: '', isUrl: false };
 }
 
+/**
+ * Allows http://localhost and http://127.0.0.1 (any port) for local AI servers
+ * such as Ollama or LM Studio, plus any https:// URL. Rejects all other origins.
+ */
+export function isAllowedLocalEndpoint(url) {
+  const value = String(url ?? '').trim();
+  if (!value || /[\u0000-\u001F\u007F]/.test(value)) return false;
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol === 'https:') return true;
+  if (
+    parsed.protocol === 'http:' &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function deriveModelsUrl(endpoint) {
+  const parsed = new URL(endpoint);
+  const path = parsed.pathname.replace(/\/+$/, '');
+  if (/\/v1\/chat\/completions$/i.test(path)) {
+    parsed.pathname = path.replace(/\/chat\/completions$/i, '/models');
+  } else if (/\/chat\/completions$/i.test(path)) {
+    parsed.pathname = path.replace(/\/chat\/completions$/i, '/models');
+  } else if (/\/v1$/i.test(path)) {
+    parsed.pathname = `${path}/models`;
+  } else if (/\/models$/i.test(path)) {
+    parsed.pathname = path;
+  } else {
+    parsed.pathname = `${path}/v1/models`.replace(/\/{2,}/g, '/');
+  }
+  parsed.search = '';
+  parsed.hash = '';
+  return parsed.toString();
+}
+
+/**
+ * Probes a local OpenAI-compatible server (Ollama / LM Studio) via /v1/models.
+ * Returns { ok, endpoint, modelsUrl, models, error, corsFix }.
+ */
+export async function pingLocalServer(endpoint, { timeoutMs = 2500 } = {}) {
+  const target = String(endpoint ?? '').trim();
+  if (!isAllowedLocalEndpoint(target)) {
+    return {
+      ok: false,
+      endpoint: target,
+      modelsUrl: '',
+      models: [],
+      error: 'Endpoint must be https:// or http://localhost / http://127.0.0.1.',
+      corsFix: LOCAL_SERVER_CORS_FIX,
+    };
+  }
+
+  let modelsUrl = '';
+  try {
+    modelsUrl = deriveModelsUrl(target);
+  } catch {
+    return {
+      ok: false,
+      endpoint: target,
+      modelsUrl: '',
+      models: [],
+      error: 'Invalid endpoint URL.',
+      corsFix: LOCAL_SERVER_CORS_FIX,
+    };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs);
+
+  try {
+    const response = await fetch(modelsUrl, {
+      method: 'GET',
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      return {
+        ok: false,
+        endpoint: target,
+        modelsUrl,
+        models: [],
+        error: `HTTP ${response.status} from ${modelsUrl}`,
+        corsFix: LOCAL_SERVER_CORS_FIX,
+      };
+    }
+
+    const payload = await response.json();
+    const rawList = Array.isArray(payload?.data)
+      ? payload.data
+      : Array.isArray(payload?.models)
+        ? payload.models
+        : [];
+    const models = rawList
+      .map((item) => {
+        if (typeof item === 'string') return sanitizeModelId(item);
+        return sanitizeModelId(item?.id || item?.name || item?.model || '');
+      })
+      .filter(Boolean);
+
+    return {
+      ok: true,
+      endpoint: target,
+      modelsUrl,
+      models,
+      error: '',
+      corsFix: '',
+    };
+  } catch (error) {
+    const message = sanitizeModelId(
+      error?.name === 'AbortError'
+        ? `Timed out after ${timeoutMs}ms contacting ${modelsUrl}`
+        : error?.message || `Network/CORS error contacting ${modelsUrl}`
+    );
+    return {
+      ok: false,
+      endpoint: target,
+      modelsUrl,
+      models: [],
+      error: message,
+      corsFix: LOCAL_SERVER_CORS_FIX,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Builds system/user prompts for freeform full-page HTML+CSS generation.
+ * Treats model.html strictly as LOOSE inspiration, not a rigid template.
+ */
+export function buildFreeformPrompt({
+  contentMd = '',
+  data = null,
+  assets = null,
+  modelHtml = '',
+  vibePrompt = '',
+  temperature = 0.7,
+} = {}) {
+  const numericTemp = Number.isFinite(Number(temperature))
+    ? Math.max(0, Math.min(2, Number(temperature)))
+    : 0.7;
+
+  const system = [
+    'You are an expressive, principal frontend designer and HTML/CSS craftsperson.',
+    'Generate a complete, self-contained HTML+CSS web page from the provided content, structured data, assets, and vibe prompt.',
+    'CRITICAL RULES:',
+    '- Output RAW HTML only, starting immediately with <!doctype html> or <html>. Do NOT wrap in markdown fences and do NOT write any preamble or commentary.',
+    '- Design freely: craft custom inline <style> with bespoke layout, typography, color palette, spacing rhythm, borders, and pure CSS micro-visuals.',
+    '- Treat any provided modelHtml strictly as LOOSE inspiration for tone and rough structure — do NOT copy its layout rigidly.',
+    '- STRICT SECURITY: NO <script> tags, NO inline on* event handlers (onclick, onload, etc.), NO javascript: URLs, NO <iframe>/<object>/<embed>, NO @import, and NO external url(...) font/stylesheet/image requests.',
+    '- Use only local system fonts, inline CSS gradients/shapes, and relative/https content links from the provided data.',
+    '- Ensure strong contrast, responsive layout, semantic HTML (<header>, <main>, <section>, <footer>), and readable hierarchy on both desktop and mobile.',
+  ].join('\n');
+
+  const userPayload = {
+    vibePrompt: String(vibePrompt ?? '').trim() || 'Clean, original, expressive web page honoring the content.',
+    contentMd: String(contentMd ?? '').trim(),
+    data: data && typeof data === 'object' ? data : {},
+    assets: assets ?? {},
+    looseInspirationModelHtml: String(modelHtml ?? '').trim().slice(0, 6000),
+  };
+
+  const user = [
+    'Create a unique, complete HTML+CSS document that brings this content to life.',
+    'Remember: looseInspirationModelHtml is LOOSE inspiration only — invent a fresh layout, typography, palette, and CSS micro-visuals that fit the vibePrompt.',
+    '',
+    JSON.stringify(userPayload, null, 2),
+  ].join('\n');
+
+  return {
+    system,
+    user,
+    temperature: numericTemp,
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content: user },
+    ],
+  };
+}
+
 function readSessionApiKey() {
   try {
     if (typeof sessionStorage === 'undefined') return '';
@@ -142,12 +340,6 @@ function isNetworkBlocked() {
   if (navigator.onLine === false) return true;
   if (navigator.connection && navigator.connection.saveData === true) return true;
   return false;
-}
-
-function estimateTokens(text) {
-  const clean = String(text ?? '').trim();
-  if (!clean) return 0;
-  return Math.max(1, Math.ceil(clean.length / 4));
 }
 
 function nowMs() {
@@ -489,14 +681,25 @@ async function persistModelRecordMetadata(record) {
 function extractChatHtml(payload) {
   const content = payload?.choices?.[0]?.message?.content;
   if (typeof content !== 'string') return '';
-  const trimmed = content.trim();
-  const fenced = trimmed.match(/^```(?:html)?\s*([\s\S]*?)```$/i);
-  return (fenced ? fenced[1] : trimmed).trim();
+  return cleanStreamOutput(content);
+}
+
+function normalizeSynthesisMode(value) {
+  const mode = String(value ?? '').trim().toLowerCase();
+  if (SYNTHESIS_MODES.includes(mode)) return mode;
+  return 'freeform';
+}
+
+function normalizeTemperature(value, fallback = 0.7) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, Math.min(2, num));
 }
 
 /**
  * Creates a live inference engine with configurable fallbackChain, BYOK
- * sessionStorage isolation, Blob URL local weights lifecycle, and telemetry.
+ * sessionStorage isolation, Blob URL local weights lifecycle, local-server
+ * (Ollama / LM Studio) streaming, freeform synthesis, and honest telemetry.
  */
 export function createInferenceEngine({
   defaultAiConfig = null,
@@ -509,15 +712,23 @@ export function createInferenceEngine({
   let mountedWeightFiles = [];
   let activeModelHandle = null;
 
+  const initialSynthesisMode = normalizeSynthesisMode(
+    providerConfig?.synthesisMode || defaultAiConfig?.synthesisMode || 'freeform'
+  );
+
   const telemetry = {
     provider: 'local-deterministic',
+    modeState: 'offline-preview',
+    synthesisMode: initialSynthesisMode,
     modelId: sanitizeModelId(
       providerConfig?.activeModelId || defaultAiConfig?.id || 'local-deterministic-default'
     ),
     lastLatencyMs: 0,
     totalTokens: 0,
+    tokensPerSec: 0,
     calls: 0,
     lastError: '',
+    corsFix: '',
   };
 
   function revokeBlobUrls() {
@@ -542,6 +753,51 @@ export function createInferenceEngine({
     return [...DEFAULT_FALLBACK_CHAIN];
   }
 
+  function resolveEndpoint(adapterName) {
+    if (override?.endpoint && (override.mode === adapterName || !override.mode)) {
+      return override.endpoint;
+    }
+    if (adapterName === 'local-server') {
+      return String(
+        providerConfig?.localServerUrl || defaultAiConfig?.localServerUrl || ''
+      ).trim();
+    }
+    if (adapterName === 'proxy') {
+      return String(
+        providerConfig?.proxyEndpoint || defaultAiConfig?.proxyEndpoint || ''
+      ).trim();
+    }
+    if (adapterName === 'byok') {
+      return String(
+        providerConfig?.byokEndpoint || defaultAiConfig?.byokEndpoint || ''
+      ).trim();
+    }
+    return '';
+  }
+
+  function resolveSynthesisMode() {
+    if (override?.synthesisMode) return normalizeSynthesisMode(override.synthesisMode);
+    return normalizeSynthesisMode(
+      providerConfig?.synthesisMode || defaultAiConfig?.synthesisMode || 'freeform'
+    );
+  }
+
+  function resolveTemperature(requested) {
+    if (requested !== undefined && requested !== null && requested !== '') {
+      return normalizeTemperature(requested, 0.7);
+    }
+    if (override?.temperature !== undefined && override?.temperature !== '') {
+      return normalizeTemperature(override.temperature, 0.7);
+    }
+    if (providerConfig?.temperature !== undefined && providerConfig?.temperature !== '') {
+      return normalizeTemperature(providerConfig.temperature, 0.7);
+    }
+    if (defaultAiConfig?.temperature !== undefined && defaultAiConfig?.temperature !== '') {
+      return normalizeTemperature(defaultAiConfig.temperature, 0.7);
+    }
+    return 0.7;
+  }
+
   function resolveActiveModelId() {
     if (override?.hfRef) {
       const parsed = parseHuggingFaceRef(override.hfRef);
@@ -555,6 +811,35 @@ export function createInferenceEngine({
     if (providerConfig?.activeModelId) return sanitizeModelId(providerConfig.activeModelId);
     if (defaultAiConfig?.id) return sanitizeModelId(defaultAiConfig.id);
     return 'local-deterministic-default';
+  }
+
+  function hasConfiguredLiveProvider() {
+    if (override?.mode && LIVE_AI_PROVIDERS.has(override.mode)) {
+      if (override.mode === 'huggingface') {
+        return parseHuggingFaceRef(override.hfRef || providerConfig?.hfRepo || '').valid;
+      }
+      if (override.mode === 'local-server') {
+        return isAllowedLocalEndpoint(resolveEndpoint('local-server'));
+      }
+      if (override.mode === 'proxy') {
+        return /^https:\/\//i.test(resolveEndpoint('proxy'));
+      }
+      if (override.mode === 'byok') {
+        return /^https:\/\//i.test(resolveEndpoint('byok')) && Boolean(readSessionApiKey());
+      }
+    }
+    if (isAllowedLocalEndpoint(resolveEndpoint('local-server'))) return true;
+    if (parseHuggingFaceRef(providerConfig?.hfRepo || defaultAiConfig?.hfRepo || '').valid) {
+      const rt =
+        override?.runtimeUrl ||
+        defaultAiConfig?.webllmRuntimeUrl ||
+        defaultAiConfig?.transformersRuntimeUrl ||
+        '';
+      if (rt) return true;
+    }
+    if (/^https:\/\//i.test(resolveEndpoint('proxy'))) return true;
+    if (/^https:\/\//i.test(resolveEndpoint('byok')) && Boolean(readSessionApiKey())) return true;
+    return false;
   }
 
   function setProviderOverride(nextOverride = {}) {
@@ -598,10 +883,21 @@ export function createInferenceEngine({
       hfRef: sanitizeModelId(nextOverride.hfRef || ''),
       runtimeUrl: sanitizeModelId(nextOverride.runtimeUrl || ''),
       endpoint: sanitizeModelId(nextOverride.endpoint || ''),
+      synthesisMode: nextOverride.synthesisMode
+        ? normalizeSynthesisMode(nextOverride.synthesisMode)
+        : '',
+      temperature:
+        nextOverride.temperature !== undefined && nextOverride.temperature !== ''
+          ? normalizeTemperature(nextOverride.temperature, 0.7)
+          : '',
     };
 
     telemetry.provider = mode;
     telemetry.modelId = resolveActiveModelId();
+    telemetry.synthesisMode = resolveSynthesisMode();
+    telemetry.modeState = LIVE_AI_PROVIDERS.has(mode) ? 'ai-live' : 'offline-preview';
+    telemetry.lastError = '';
+    telemetry.corsFix = '';
     return getActiveConfig();
   }
 
@@ -613,6 +909,10 @@ export function createInferenceEngine({
       providerConfig?.provider || defaultAiConfig?.provider || 'local-deterministic'
     );
     telemetry.modelId = resolveActiveModelId();
+    telemetry.synthesisMode = resolveSynthesisMode();
+    telemetry.modeState = hasConfiguredLiveProvider() ? 'ai-live' : 'offline-preview';
+    telemetry.lastError = '';
+    telemetry.corsFix = '';
     return getActiveConfig();
   }
 
@@ -640,19 +940,43 @@ export function createInferenceEngine({
     const mode = override?.mode || 'default';
     return {
       mode,
+      modeState: telemetry.modeState,
+      synthesisMode: resolveSynthesisMode(),
+      streaming: providerConfig?.streaming !== false,
+      temperature: resolveTemperature(),
       provider: telemetry.provider,
       modelId: resolveActiveModelId(),
+      localServerUrl: resolveEndpoint('local-server'),
+      proxyEndpoint: resolveEndpoint('proxy'),
+      byokEndpoint: resolveEndpoint('byok'),
+      hasLiveProvider: hasConfiguredLiveProvider(),
       hasLocalWeights: weightCount > 0,
       weightCount,
       hasApiKey: Boolean(readSessionApiKey()),
+      lastError: telemetry.lastError,
+      corsFix: telemetry.corsFix,
     };
   }
 
-  async function tryHuggingFace({ slotName, markdown, data, meta, i18n, context, archetype, activeVariant, coherenceReceipt }) {
+  async function tryHuggingFace({
+    slotName,
+    markdown,
+    data,
+    assets,
+    modelHtml,
+    vibePrompt,
+    temperature,
+    archetype,
+    coherenceReceipt,
+    signal,
+    onProgress,
+    onStreamChunk,
+    freeform = false,
+  }) {
     if (isNetworkBlocked()) {
       return { ok: false, reason: 'network-unavailable' };
     }
-    const rawRef = override?.hfRef || providerConfig?.hfRepo || '';
+    const rawRef = override?.hfRef || providerConfig?.hfRepo || defaultAiConfig?.hfRepo || '';
     const parsed = parseHuggingFaceRef(rawRef);
     if (!parsed.valid) {
       return { ok: false, reason: 'no-hf-ref' };
@@ -680,28 +1004,109 @@ export function createInferenceEngine({
     try {
       const mod = await import(/* @vite-ignore */ runtimeUrl);
       activeModelHandle = mod;
-      if (typeof mod?.generateSlot === 'function') {
-        const html = await mod.generateSlot({
-          slotName,
-          markdown,
-          data,
-          archetype,
-          modelId: parsed.repoId,
-          coherenceReceipt,
-        });
-        if (typeof html === 'string' && html.trim()) {
+
+      const streamAdapter =
+        typeof onStreamChunk === 'function'
+          ? createCallbackStream({
+              signal,
+              onTelemetry: (t) => {
+                telemetry.tokensPerSec = t.tokensPerSec;
+                telemetry.totalTokens = t.tokens;
+              },
+            })
+          : null;
+
+      const consumeStream = async (runner) => {
+        const task = Promise.resolve(runner(streamAdapter)).then(
+          (res) => {
+            streamAdapter.end();
+            return res;
+          },
+          (err) => {
+            streamAdapter.abort(err);
+            throw err;
+          }
+        );
+
+        let lastChunk = null;
+        for await (const chunk of streamAdapter.iterate()) {
+          lastChunk = chunk;
+          onStreamChunk(chunk);
+        }
+        const directResult = await task;
+        return lastChunk?.cleaned || cleanStreamOutput(directResult || '');
+      };
+
+      const callParams = freeform
+        ? {
+            ...buildFreeformPrompt({
+              contentMd: markdown,
+              data,
+              assets,
+              modelHtml,
+              vibePrompt,
+              temperature: resolveTemperature(temperature),
+            }),
+            modelId: parsed.repoId,
+            signal,
+            onProgress,
+          }
+        : {
+            slotName,
+            markdown,
+            data,
+            archetype,
+            modelId: parsed.repoId,
+            coherenceReceipt,
+            signal,
+            onProgress,
+          };
+
+      if (freeform && typeof mod?.generateFreeform === 'function') {
+        const html = streamAdapter
+          ? await consumeStream((adapter) =>
+              mod.generateFreeform({
+                ...callParams,
+                onToken: (tok) => adapter.push(tok),
+              })
+            )
+          : cleanStreamOutput(await mod.generateFreeform(callParams));
+        if (html) {
           return {
             ok: true,
             html,
             modelId: parsed.repoId,
+            modeState: 'ai-live',
+            note: `huggingface-freeform:${parsed.repoId}`,
+          };
+        }
+      }
+
+      if (typeof mod?.generateSlot === 'function') {
+        const html = streamAdapter
+          ? await consumeStream((adapter) =>
+              mod.generateSlot({
+                ...callParams,
+                onToken: (tok) => adapter.push(tok),
+              })
+            )
+          : cleanStreamOutput(await mod.generateSlot(callParams));
+        if (html) {
+          return {
+            ok: true,
+            html,
+            modelId: parsed.repoId,
+            modeState: 'ai-live',
             note: `huggingface:${parsed.repoId}`,
           };
         }
       }
-      return { ok: false, reason: 'runtime-missing-generateSlot' };
+
+      return { ok: false, reason: 'runtime-missing-generate-handler' };
     } catch (error) {
-      telemetry.lastError = sanitizeModelId(error?.message || 'hf-runtime-error');
-      return { ok: false, reason: telemetry.lastError };
+      const msg = sanitizeModelId(error?.message || 'hf-runtime-error');
+      telemetry.lastError = msg;
+      return { ok: false, reason: msg, error: msg };
     }
   }
 
@@ -735,21 +1140,52 @@ export function createInferenceEngine({
       ok: true,
       html,
       modelId,
+      modeState: 'offline-preview',
       note: `local-weights (${label})`,
     };
   }
 
-  async function tryOpenAiCompatible(adapterName, { slotName, markdown, data, archetype, coherenceReceipt, signal, onStreamChunk, userPrompt }) {
-    if (isNetworkBlocked()) {
+  async function tryOpenAiCompatible(
+    adapterName,
+    {
+      slotName,
+      markdown,
+      data,
+      archetype,
+      coherenceReceipt,
+      signal,
+      onStreamChunk,
+      userPrompt,
+      messages: customMessages = null,
+      temperature,
+      maxTokens,
+      freeform = false,
+    }
+  ) {
+    if (adapterName !== 'local-server' && isNetworkBlocked()) {
       return { ok: false, reason: 'network-unavailable' };
     }
 
-    const endpoint =
-      override?.endpoint ||
-      (adapterName === 'proxy' ? providerConfig?.proxyEndpoint : providerConfig?.byokEndpoint) ||
-      '';
-    if (!endpoint || !/^https:\/\//i.test(endpoint)) {
+    const endpoint = resolveEndpoint(adapterName);
+    if (!endpoint) {
       return { ok: false, reason: 'no-endpoint' };
+    }
+
+    const validEndpoint =
+      adapterName === 'local-server'
+        ? isAllowedLocalEndpoint(endpoint)
+        : /^https:\/\//i.test(endpoint);
+    if (!validEndpoint) {
+      const reason =
+        adapterName === 'local-server'
+          ? 'invalid-local-endpoint'
+          : 'endpoint-must-be-https';
+      telemetry.lastError = reason;
+      if (adapterName === 'local-server') {
+        telemetry.corsFix = LOCAL_SERVER_CORS_FIX;
+        return { ok: false, reason, error: reason, corsFix: LOCAL_SERVER_CORS_FIX };
+      }
+      return { ok: false, reason, error: reason };
     }
 
     const headers = { 'content-type': 'application/json' };
@@ -760,7 +1196,8 @@ export function createInferenceEngine({
     }
 
     const modelId = resolveActiveModelId();
-    const timeoutMs = Number(providerConfig?.timeoutMs) || 15000;
+    const timeoutMs =
+      Number(providerConfig?.timeoutMs) || (adapterName === 'local-server' ? 60000 : 15000);
     const localController = new AbortController();
     const onParentAbort = () => localController.abort(signal?.reason);
     if (signal) {
@@ -768,78 +1205,320 @@ export function createInferenceEngine({
       signal.addEventListener('abort', onParentAbort, { once: true });
     }
     const timer = setTimeout(() => localController.abort(new Error('timeout')), timeoutMs);
-    const wantsStream = typeof onStreamChunk === 'function';
+
+    const streamingEnabled = providerConfig?.streaming !== false;
+    const wantsStream = typeof onStreamChunk === 'function' && streamingEnabled;
+    const resolvedTemp = resolveTemperature(temperature);
+    const resolvedMaxTokens = Number(maxTokens ?? providerConfig?.maxTokens) || (freeform ? 4096 : 1200);
+
+    const messages = Array.isArray(customMessages) && customMessages.length > 0
+      ? customMessages
+      : [
+          {
+            role: 'system',
+            content: `Return clean semantic HTML fragment only (no markdown fences, no <script>, no inline on* handlers) for slot "${slotName}" in archetype "${archetype}". Honor contract selectors (hero: h1+p, projects: h2, deep-dive: h2+p, footer: p).`,
+          },
+          {
+            role: 'user',
+            content: JSON.stringify({
+              slotName,
+              userPrompt: userPrompt || '',
+              markdown,
+              data,
+              coherenceReceipt,
+            }),
+          },
+        ];
 
     try {
+      const body = {
+        model: modelId,
+        stream: wantsStream,
+        temperature: resolvedTemp,
+        max_tokens: resolvedMaxTokens,
+        messages,
+      };
+
       const response = await fetch(endpoint, {
         method: 'POST',
         headers,
         signal: localController.signal,
-        body: JSON.stringify({
-          model: modelId,
-          stream: wantsStream,
-          messages: [
-            {
-              role: 'system',
-              content: `Return clean semantic HTML fragment only (no markdown fences, no <script>, no inline on* handlers) for slot "${slotName}" in archetype "${archetype}". Honor contract selectors (hero: h1+p, projects: h2, deep-dive: h2+p, footer: p).`,
-            },
-            {
-              role: 'user',
-              content: JSON.stringify({ slotName, userPrompt: userPrompt || '', markdown, data, coherenceReceipt }),
-            },
-          ],
-        }),
+        body: JSON.stringify(body),
       });
+
       if (!response.ok) {
-        return { ok: false, reason: `http-${response.status}` };
+        const reason = `http-${response.status}`;
+        telemetry.lastError = reason;
+        if (adapterName === 'local-server') {
+          telemetry.corsFix = LOCAL_SERVER_CORS_FIX;
+          return { ok: false, reason, error: reason, corsFix: LOCAL_SERVER_CORS_FIX };
+        }
+        return { ok: false, reason, error: reason };
       }
 
       const contentType = response.headers?.get?.('content-type') || '';
       if (wantsStream && contentType.includes('text/event-stream') && response.body?.getReader) {
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        let accumulated = '';
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split(/\r?\n/);
-          buffer = lines.pop() || '';
-          for (const rawLine of lines) {
-            const line = rawLine.trim();
-            if (!line.startsWith('data:')) continue;
-            const payload = line.slice(5).trim();
-            if (!payload || payload === '[DONE]') continue;
-            try {
-              const evt = JSON.parse(payload);
-              const delta = evt?.choices?.[0]?.delta?.content;
-              if (typeof delta === 'string' && delta) {
-                accumulated += delta;
-                onStreamChunk(accumulated);
-              }
-            } catch {
-              // Ignore partial SSE JSON lines
-            }
-          }
+        let lastChunk = null;
+        for await (const chunk of parseSseStream(response, {
+          signal: localController.signal,
+          onTelemetry: (t) => {
+            telemetry.tokensPerSec = t.tokensPerSec;
+          },
+          onChunk: (chunk) => {
+            onStreamChunk(chunk);
+          },
+        })) {
+          lastChunk = chunk;
         }
-        const cleaned = accumulated.replace(/^```html\s*/i, '').replace(/```\s*$/, '').trim();
-        if (!cleaned) return { ok: false, reason: 'empty-stream' };
-        return { ok: true, html: cleaned, modelId, note: `${adapterName}-stream:${modelId}` };
+        const cleaned = lastChunk?.cleaned || '';
+        if (!cleaned) {
+          telemetry.lastError = 'empty-stream';
+          return { ok: false, reason: 'empty-stream', error: 'empty-stream' };
+        }
+        telemetry.lastError = '';
+        telemetry.corsFix = '';
+        return {
+          ok: true,
+          html: cleaned,
+          modelId,
+          modeState: 'ai-live',
+          tokens: lastChunk?.tokens || estimateTokens(cleaned),
+          tokensPerSec: lastChunk?.tokensPerSec || 0,
+          note: `${adapterName}-stream:${modelId}`,
+        };
       }
 
       const json = await response.json();
-      const html = extractChatHtml(json);
-      if (!html) return { ok: false, reason: 'empty-response' };
-      const cleaned = html.replace(/^```html\s*/i, '').replace(/```\s*$/, '').trim();
-      return { ok: true, html: cleaned, modelId, note: `${adapterName}:${modelId}` };
+      const cleaned = extractChatHtml(json);
+      if (!cleaned) {
+        telemetry.lastError = 'empty-response';
+        return { ok: false, reason: 'empty-response', error: 'empty-response' };
+      }
+      if (typeof onStreamChunk === 'function') {
+        const tokens = estimateTokens(cleaned);
+        onStreamChunk({
+          delta: cleaned,
+          raw: cleaned,
+          cleaned,
+          tokens,
+          elapsedMs: 0,
+          tokensPerSec: 0,
+          isBoundary: true,
+          toString() {
+            return this.cleaned;
+          },
+        });
+      }
+      telemetry.lastError = '';
+      telemetry.corsFix = '';
+      return {
+        ok: true,
+        html: cleaned,
+        modelId,
+        modeState: 'ai-live',
+        note: `${adapterName}:${modelId}`,
+      };
     } catch (error) {
-      telemetry.lastError = sanitizeModelId(error?.message || `${adapterName}-error`);
-      return { ok: false, reason: telemetry.lastError };
+      const msg = sanitizeModelId(error?.message || `${adapterName}-error`);
+      telemetry.lastError = msg;
+      if (adapterName === 'local-server') {
+        telemetry.corsFix = LOCAL_SERVER_CORS_FIX;
+        return {
+          ok: false,
+          reason: msg,
+          error: msg,
+          corsFix: LOCAL_SERVER_CORS_FIX,
+        };
+      }
+      return { ok: false, reason: msg, error: msg };
     } finally {
       clearTimeout(timer);
       if (signal) signal.removeEventListener('abort', onParentAbort);
     }
+  }
+
+  /**
+   * Freeform full-page HTML+CSS generation using a live AI provider.
+   * NEVER disguises deterministic offline fallback output as AI.
+   */
+  async function generateFreeform({
+    contentMd = '',
+    data = null,
+    assets = null,
+    modelHtml = '',
+    vibePrompt = '',
+    temperature,
+    signal = null,
+    onToken = null,
+    onProgress = null,
+  } = {}) {
+    const start = nowMs();
+    const activeData = data ?? seedData ?? {};
+    const promptBundle = buildFreeformPrompt({
+      contentMd,
+      data: activeData,
+      assets,
+      modelHtml,
+      vibePrompt,
+      temperature: resolveTemperature(temperature),
+    });
+
+    const baseChain = getFallbackChain().filter((adapter) => LIVE_AI_PROVIDERS.has(adapter));
+    const chain =
+      override?.mode && LIVE_AI_PROVIDERS.has(override.mode)
+        ? [override.mode, ...baseChain.filter((item) => item !== override.mode)]
+        : baseChain;
+
+    const usedChain = [];
+    let lastError = '';
+    let corsFix = '';
+
+    if (signal?.aborted) {
+      const latencyMs = Math.max(0, Math.round(nowMs() - start));
+      telemetry.modeState = 'offline-preview';
+      telemetry.lastError = 'aborted';
+      return {
+        ok: false,
+        html: '',
+        modeState: 'offline-preview',
+        provider: 'none',
+        modelId: resolveActiveModelId(),
+        latencyMs,
+        tokens: 0,
+        tokensPerSec: 0,
+        lastError: 'aborted',
+        corsFix: '',
+        usedChain: [],
+        fellBack: true,
+        note: 'aborted',
+      };
+    }
+
+    for (const adapter of chain) {
+      usedChain.push(adapter);
+      if (adapter === 'huggingface') {
+        const res = await tryHuggingFace({
+          markdown: contentMd,
+          data: activeData,
+          assets,
+          modelHtml,
+          vibePrompt,
+          temperature: promptBundle.temperature,
+          signal,
+          onProgress,
+          onStreamChunk: onToken,
+          freeform: true,
+        });
+        if (res.ok) {
+          const latencyMs = Math.max(0, Math.round(nowMs() - start));
+          const tokens = estimateTokens(res.html);
+          const tokensPerSec =
+            latencyMs > 0 ? Number(((tokens / latencyMs) * 1000).toFixed(1)) : 0;
+          telemetry.provider = 'huggingface';
+          telemetry.modeState = 'ai-live';
+          telemetry.synthesisMode = 'freeform';
+          telemetry.modelId = res.modelId;
+          telemetry.lastLatencyMs = latencyMs;
+          telemetry.totalTokens += tokens;
+          telemetry.tokensPerSec = tokensPerSec;
+          telemetry.calls += 1;
+          telemetry.lastError = '';
+          telemetry.corsFix = '';
+          return {
+            ok: true,
+            html: res.html,
+            modeState: 'ai-live',
+            provider: 'huggingface',
+            modelId: res.modelId,
+            latencyMs,
+            tokens,
+            tokensPerSec,
+            lastError: '',
+            corsFix: '',
+            usedChain,
+            fellBack: usedChain.length > 1,
+            note: res.note || '',
+          };
+        }
+        if (res.reason && res.reason !== 'no-hf-ref' && res.reason !== 'no-runtime-url') {
+          lastError = res.error || res.reason;
+        }
+      } else if (adapter === 'local-server' || adapter === 'proxy' || adapter === 'byok') {
+        const res = await tryOpenAiCompatible(adapter, {
+          markdown: contentMd,
+          data: activeData,
+          signal,
+          onStreamChunk: onToken,
+          userPrompt: vibePrompt,
+          messages: promptBundle.messages,
+          temperature: promptBundle.temperature,
+          freeform: true,
+        });
+        if (res.ok) {
+          const latencyMs = Math.max(0, Math.round(nowMs() - start));
+          const tokens = res.tokens || estimateTokens(res.html);
+          const tokensPerSec =
+            res.tokensPerSec ||
+            (latencyMs > 0 ? Number(((tokens / latencyMs) * 1000).toFixed(1)) : 0);
+          telemetry.provider = adapter;
+          telemetry.modeState = 'ai-live';
+          telemetry.synthesisMode = 'freeform';
+          telemetry.modelId = res.modelId;
+          telemetry.lastLatencyMs = latencyMs;
+          telemetry.totalTokens += tokens;
+          telemetry.tokensPerSec = tokensPerSec;
+          telemetry.calls += 1;
+          telemetry.lastError = '';
+          telemetry.corsFix = '';
+          return {
+            ok: true,
+            html: res.html,
+            modeState: 'ai-live',
+            provider: adapter,
+            modelId: res.modelId,
+            latencyMs,
+            tokens,
+            tokensPerSec,
+            lastError: '',
+            corsFix: '',
+            usedChain,
+            fellBack: usedChain.length > 1,
+            note: res.note || '',
+          };
+        }
+        if (res.corsFix) corsFix = res.corsFix;
+        if (
+          res.reason &&
+          res.reason !== 'no-endpoint' &&
+          res.reason !== 'missing-api-key'
+        ) {
+          lastError = res.error || res.reason;
+        }
+      }
+    }
+
+    const latencyMs = Math.max(0, Math.round(nowMs() - start));
+    const finalError = lastError || 'no-live-ai-provider-configured';
+    telemetry.modeState = 'offline-preview';
+    telemetry.lastLatencyMs = latencyMs;
+    telemetry.lastError = finalError;
+    telemetry.corsFix = corsFix;
+
+    return {
+      ok: false,
+      html: '',
+      modeState: 'offline-preview',
+      provider: 'local-deterministic',
+      modelId: resolveActiveModelId(),
+      latencyMs,
+      tokens: 0,
+      tokensPerSec: 0,
+      lastError: finalError,
+      corsFix,
+      usedChain,
+      fellBack: true,
+      note: finalError,
+    };
   }
 
   async function generateChunk({
@@ -858,6 +1537,7 @@ export function createInferenceEngine({
     signal = null,
     fallbackHtml = '',
     onStreamChunk = null,
+    onProgress = null,
     userPrompt = '',
   } = {}) {
     const start = nowMs();
@@ -875,17 +1555,24 @@ export function createInferenceEngine({
 
     let fellBack = false;
     let chosen = null;
+    let lastError = '';
+    let corsFix = '';
 
     if (signal?.aborted) {
       const latencyMs = Math.max(0, Math.round(nowMs() - start));
+      telemetry.modeState = 'offline-preview';
+      telemetry.lastError = 'aborted';
       return {
         html: fallbackHtml || '',
         provider: 'static-fallback',
+        modeState: 'offline-preview',
         modelId: resolveActiveModelId(),
         latencyMs,
         tokens: estimateTokens(fallbackHtml),
         fellBack: true,
         usedChain: ['static-fallback'],
+        lastError: 'aborted',
+        corsFix: '',
         note: 'aborted',
       };
     }
@@ -899,16 +1586,19 @@ export function createInferenceEngine({
           slotName,
           markdown: effectiveMarkdown,
           data: activeData,
-          meta,
-          i18n,
-          context,
+          assets,
           archetype,
-          activeVariant,
           coherenceReceipt,
+          signal,
+          onProgress,
+          onStreamChunk,
         });
         if (res.ok) {
           chosen = { provider: 'huggingface', ...res };
           break;
+        }
+        if (res.reason && res.reason !== 'no-hf-ref' && res.reason !== 'no-runtime-url') {
+          lastError = res.error || res.reason;
         }
         if (i === 0 && res.reason !== 'no-hf-ref') fellBack = true;
       } else if (adapter === 'local-weights') {
@@ -927,7 +1617,7 @@ export function createInferenceEngine({
           chosen = { provider: 'local-weights', ...res };
           break;
         }
-      } else if (adapter === 'proxy' || adapter === 'byok') {
+      } else if (adapter === 'local-server' || adapter === 'proxy' || adapter === 'byok') {
         const res = await tryOpenAiCompatible(adapter, {
           slotName,
           markdown: effectiveMarkdown,
@@ -941,6 +1631,14 @@ export function createInferenceEngine({
         if (res.ok) {
           chosen = { provider: adapter, ...res };
           break;
+        }
+        if (res.corsFix) corsFix = res.corsFix;
+        if (
+          res.reason &&
+          res.reason !== 'no-endpoint' &&
+          res.reason !== 'missing-api-key'
+        ) {
+          lastError = res.error || res.reason;
         }
         if (i === 0 && res.reason !== 'no-endpoint' && res.reason !== 'missing-api-key') {
           fellBack = true;
@@ -959,6 +1657,7 @@ export function createInferenceEngine({
         });
         chosen = {
           provider: 'local-deterministic',
+          modeState: 'offline-preview',
           html,
           modelId: sanitizeModelId(defaultAiConfig?.id || 'local-deterministic-default'),
           note: agent ? `deterministic:${sanitizeModelId(agent.id || agent)}` : 'deterministic',
@@ -970,6 +1669,7 @@ export function createInferenceEngine({
       } else if (adapter === 'static-fallback') {
         chosen = {
           provider: 'static-fallback',
+          modeState: 'offline-preview',
           html: fallbackHtml || '',
           modelId: 'static-fallback',
           note: 'static-fallback',
@@ -982,6 +1682,7 @@ export function createInferenceEngine({
     if (!chosen) {
       chosen = {
         provider: 'static-fallback',
+        modeState: 'offline-preview',
         html: fallbackHtml || '',
         modelId: 'static-fallback',
         note: 'exhausted-chain',
@@ -990,22 +1691,33 @@ export function createInferenceEngine({
     }
 
     const latencyMs = Math.max(0, Math.round(nowMs() - start));
-    const tokens = estimateTokens(chosen.html);
+    const tokens = chosen.tokens || estimateTokens(chosen.html);
+    const modeState = chosen.modeState || (LIVE_AI_PROVIDERS.has(chosen.provider) ? 'ai-live' : 'offline-preview');
 
     telemetry.provider = chosen.provider;
+    telemetry.modeState = modeState;
     telemetry.modelId = chosen.modelId;
     telemetry.lastLatencyMs = latencyMs;
     telemetry.totalTokens += tokens;
+    telemetry.tokensPerSec =
+      chosen.tokensPerSec ||
+      (latencyMs > 0 ? Number(((tokens / latencyMs) * 1000).toFixed(1)) : 0);
     telemetry.calls += 1;
+    telemetry.lastError = lastError;
+    telemetry.corsFix = corsFix;
 
     return {
       html: chosen.html,
       provider: chosen.provider,
+      modeState,
       modelId: chosen.modelId,
       latencyMs,
       tokens,
+      tokensPerSec: telemetry.tokensPerSec,
       fellBack,
       usedChain,
+      lastError,
+      corsFix,
       note: chosen.note || '',
     };
   }
@@ -1014,6 +1726,7 @@ export function createInferenceEngine({
     setProviderOverride,
     clearProviderOverride,
     generateChunk,
+    generateFreeform,
     unload,
     getTelemetry,
     getActiveConfig,

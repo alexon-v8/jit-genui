@@ -24,6 +24,23 @@ function resolveSlotContract(slotName, contract) {
 }
 
 /**
+ * Resolves enforcement mode ("strict" | "advisory") with priority:
+ * options.enforcement -> slotContract.enforcement -> contract.enforcement -> "strict".
+ * @param {Record<string, any>} slotContract
+ * @param {Record<string, any>} contract
+ * @param {Record<string, any>} [options]
+ * @returns {'strict' | 'advisory'}
+ */
+function resolveEnforcement(slotContract, contract, options) {
+  const candidate =
+    options?.enforcement ??
+    slotContract?.enforcement ??
+    contract?.enforcement ??
+    'strict';
+  return String(candidate).toLowerCase() === 'advisory' ? 'advisory' : 'strict';
+}
+
+/**
  * Extracts a Set of verified asset URLs from supported shapes.
  * @param {unknown} assets
  * @returns {Set<string>}
@@ -179,11 +196,21 @@ function matchesSimpleCompound(compound, el) {
  * @param {string} html
  * @param {Record<string, any>} [contract]
  * @param {unknown} [assets]
- * @returns {{ valid: boolean, slot: string, issues: string[], metrics: { nodes: number, bytes: number } }}
+ * @param {{ enforcement?: 'strict' | 'advisory' }} [options]
+ * @returns {{
+ *   valid: boolean,
+ *   slot: string,
+ *   enforcement: 'strict' | 'advisory',
+ *   advisory: boolean,
+ *   issues: string[],
+ *   warnings: string[],
+ *   metrics: { nodes: number, bytes: number }
+ * }}
  */
-export function validateChunk(slotName, html, contract = {}, assets = null) {
+export function validateChunk(slotName, html, contract = {}, assets = null, options = {}) {
   const source = typeof html === 'string' ? html : String(html ?? '');
   const slotContract = resolveSlotContract(slotName, contract);
+  const enforcement = resolveEnforcement(slotContract, contract, options);
   const issues = [];
   const bytes = textEncoder.encode(source).length;
 
@@ -279,10 +306,25 @@ export function validateChunk(slotName, html, contract = {}, assets = null) {
     }
   }
 
+  if (enforcement === 'advisory') {
+    return {
+      valid: true,
+      slot: slotName,
+      enforcement: 'advisory',
+      advisory: true,
+      issues,
+      warnings: [...issues],
+      metrics: { nodes, bytes },
+    };
+  }
+
   return {
     valid: issues.length === 0,
     slot: slotName,
+    enforcement: 'strict',
+    advisory: false,
     issues,
+    warnings: [],
     metrics: { nodes, bytes },
   };
 }
@@ -290,18 +332,23 @@ export function validateChunk(slotName, html, contract = {}, assets = null) {
 /**
  * Validates an HTML chunk, attempts at most one repair pass via repairFn,
  * and falls back to fallbackHtml if still invalid.
+ * In advisory enforcement mode, does not invoke repairFn or revert to fallbackHtml.
  * @param {string} slotName
  * @param {string} html
  * @param {Record<string, any>} [contract]
  * @param {unknown} [assets]
  * @param {((issues: string[], html: string) => string) | null} [repairFn]
  * @param {string} [fallbackHtml]
+ * @param {{ enforcement?: 'strict' | 'advisory' }} [options]
  * @returns {{
  *   html: string,
  *   valid: boolean,
  *   repaired: boolean,
  *   fellBack: boolean,
+ *   advisory?: boolean,
+ *   enforcement: 'strict' | 'advisory',
  *   issues: string[],
+ *   warnings: string[],
  * }}
  */
 export function validateWithRepair(
@@ -310,16 +357,32 @@ export function validateWithRepair(
   contract = {},
   assets = null,
   repairFn = null,
-  fallbackHtml = ''
+  fallbackHtml = '',
+  options = {}
 ) {
-  const firstResult = validateChunk(slotName, html, contract, assets);
+  const firstResult = validateChunk(slotName, html, contract, assets, options);
+  if (firstResult.enforcement === 'advisory') {
+    return {
+      html,
+      valid: true,
+      repaired: false,
+      fellBack: false,
+      advisory: true,
+      enforcement: 'advisory',
+      issues: [],
+      warnings: [...firstResult.issues],
+    };
+  }
+
   if (firstResult.valid) {
     return {
       html,
       valid: true,
       repaired: false,
       fellBack: false,
+      enforcement: 'strict',
       issues: [],
+      warnings: [],
     };
   }
 
@@ -327,14 +390,16 @@ export function validateWithRepair(
     ? repairFn(firstResult.issues, html)
     : html;
 
-  const secondResult = validateChunk(slotName, repairedHtml, contract, assets);
+  const secondResult = validateChunk(slotName, repairedHtml, contract, assets, options);
   if (secondResult.valid) {
     return {
       html: repairedHtml,
       valid: true,
       repaired: true,
       fellBack: false,
+      enforcement: 'strict',
       issues: [],
+      warnings: [],
     };
   }
 
@@ -343,6 +408,8 @@ export function validateWithRepair(
     valid: false,
     repaired: true,
     fellBack: true,
+    enforcement: 'strict',
     issues: secondResult.issues,
+    warnings: [],
   };
 }

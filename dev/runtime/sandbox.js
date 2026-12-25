@@ -331,8 +331,19 @@ export function sanitizeHtml(html, options = {}) {
     }
   }
 
+  const headStyles = doc.head
+    ? Array.from(doc.head.querySelectorAll('style'))
+        .map((el) => {
+          const content = el.textContent ?? '';
+          return content ? `<style>${content}</style>` : '';
+        })
+        .filter(Boolean)
+        .join('\n')
+    : '';
+  const bodyOut = doc.body ? doc.body.innerHTML : '';
+
   return {
-    html: doc.body ? doc.body.innerHTML : '',
+    html: headStyles ? `${headStyles}\n${bodyOut}` : bodyOut,
     stripped,
   };
 }
@@ -599,6 +610,34 @@ function buildBridgeScript(initialState) {
         document.documentElement.setAttribute('data-archetype', data.archetype);
         document.documentElement.setAttribute('data-variant', data.archetype);
       }
+      return;
+    }
+    if (data.type === 'jit-freeform-update') {
+      if (typeof data.css === 'string') {
+        var freeformStyle = document.getElementById('jit-freeform-style');
+        if (!freeformStyle) {
+          freeformStyle = document.createElement('style');
+          freeformStyle.id = 'jit-freeform-style';
+          (document.head || document.documentElement).appendChild(freeformStyle);
+        }
+        freeformStyle.textContent = data.css;
+      }
+      if (typeof data.html === 'string') {
+        var freeformRoot = document.getElementById('jit-freeform-root');
+        if (!freeformRoot) {
+          freeformRoot = document.createElement('div');
+          freeformRoot.id = 'jit-freeform-root';
+          var firstScript = document.body ? document.body.querySelector('script') : null;
+          if (firstScript) {
+            document.body.insertBefore(freeformRoot, firstScript);
+          } else if (document.body) {
+            document.body.appendChild(freeformRoot);
+          }
+        }
+        freeformRoot.innerHTML = data.html;
+        freeformRoot.setAttribute('data-streaming', data.isFinal ? 'false' : 'true');
+      }
+      applyState(currentState);
     }
   });
 
@@ -798,12 +837,36 @@ ${htmlResult.html}
     );
   };
 
+  const updateFreeform = (freeformHtml, freeformOpts = {}) => {
+    if (destroyed) return;
+    const sanitizedHtml = sanitizeHtml(typeof freeformHtml === 'string' ? freeformHtml : '');
+    const rawFreeformCss = typeof freeformOpts.css === 'string' ? freeformOpts.css : '';
+    const safeFreeformCss = sanitizeCss(rawFreeformCss);
+    const report = [...sanitizedHtml.stripped];
+    if (safeFreeformCss !== rawFreeformCss.trim()) {
+      report.push({ type: 'sanitized-css', detail: 'freeform-css' });
+    }
+    if (report.length > 0 && typeof onSecurityReport === 'function') {
+      onSecurityReport(report);
+    }
+    iframe.contentWindow?.postMessage(
+      {
+        type: 'jit-freeform-update',
+        html: sanitizedHtml.html,
+        css: safeFreeformCss,
+        isFinal: Boolean(freeformOpts.isFinal),
+      },
+      '*'
+    );
+  };
+
   return {
     nonce,
     stripped,
     updateState,
     updateSlot,
     updateCss,
+    updateFreeform,
     destroy,
   };
 }

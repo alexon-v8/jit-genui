@@ -3,42 +3,180 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>JIT-genUI — Loading</title>
+  <title>JIT-genUI — Live Runtime</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; }
-    html, body {
-      margin: 0; padding: 0;
-      background: #0a0c10; color: #eef2f9;
-      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    :root {
+      --bg: #080a0e;
+      --surface: #0f131a;
+      --surface-2: #151b26;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.14);
+      --text: #eef2f9;
+      --muted: #8f9bb3;
+      --dim: #5f6c85;
+      --accent: #6ea8fe;
+      --live: #34d399;
+      --warn: #f59e0b;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
-    .wrap { max-width: 960px; margin: 0 auto; padding: 48px 24px; }
+    html, body {
+      margin: 0; padding: 0; min-height: 100%;
+      background:
+        radial-gradient(900px 420px at 18% -10%, rgba(110, 168, 254, 0.09), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    .telemetry {
+      position: sticky; top: 0; z-index: 20;
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+      padding: 10px 20px;
+      background: rgba(8, 10, 14, 0.88);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      font-size: 12px;
+    }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 4px 10px; border-radius: 999px;
+      font-family: var(--mono); font-size: 11px; font-weight: 600;
+      letter-spacing: 0.06em; text-transform: uppercase;
+      color: var(--muted); background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      white-space: nowrap;
+    }
+    .dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--dim); flex-shrink: 0;
+    }
+    .telemetry[data-state="offline"] .status-pill { color: #b8c4db; }
+    .telemetry[data-state="offline"] .dot { background: #7f8ea8; }
+    .telemetry[data-state="connecting"] .status-pill { color: #fcd34d; border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.1); }
+    .telemetry[data-state="connecting"] .dot { background: var(--warn); animation: pulse 1.2s ease-in-out infinite; }
+    .telemetry[data-state="streaming"] .status-pill { color: var(--accent); border-color: rgba(110, 168, 254, 0.35); background: rgba(110, 168, 254, 0.12); }
+    .telemetry[data-state="streaming"] .dot { background: var(--accent); animation: pulse 0.9s ease-in-out infinite; }
+    .telemetry[data-state="live"] .status-pill { color: var(--live); border-color: rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.12); }
+    .telemetry[data-state="live"] .dot { background: var(--live); }
+    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.85); } }
+    .meta {
+      display: inline-flex; align-items: center; gap: 6px;
+      color: var(--muted); font-family: var(--mono); font-size: 11px;
+      min-width: 0;
+    }
+    .meta strong { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+    .sep { color: var(--dim); }
+    .download {
+      display: inline-flex; align-items: center; gap: 8px;
+      color: var(--muted); font-family: var(--mono); font-size: 11px;
+    }
+    .download[hidden] { display: none; }
+    .bar {
+      width: 96px; height: 5px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08); overflow: hidden;
+    }
+    .bar > i {
+      display: block; height: 100%; width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--live));
+      transition: width 180ms ease;
+    }
+    .ticker {
+      display: inline-flex; align-items: center; gap: 10px;
+      margin-left: auto;
+      font-family: var(--mono); font-size: 11px; color: var(--muted);
+    }
+    .ticker .preview {
+      max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      color: var(--dim);
+    }
+    .metric { color: #c7d2e6; white-space: nowrap; }
+    .skip-btn {
+      appearance: none; cursor: pointer;
+      padding: 6px 12px; border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2); color: var(--text);
+      font-family: var(--sans); font-size: 12px; font-weight: 500;
+      transition: background 140ms ease, border-color 140ms ease;
+      white-space: nowrap;
+    }
+    .skip-btn:hover { background: #1e2636; border-color: rgba(110, 168, 254, 0.45); }
+    .skip-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 56px 24px 72px; }
     .eyebrow {
       display: inline-block; padding: 4px 10px; border-radius: 999px;
-      font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
-      color: #6ea8fe; background: rgba(110, 168, 254, 0.12);
-      border: 1px solid rgba(110, 168, 254, 0.25);
+      font-size: 11px; font-family: var(--mono); letter-spacing: 0.08em; text-transform: uppercase;
+      color: var(--accent); background: rgba(110, 168, 254, 0.1);
+      border: 1px solid rgba(110, 168, 254, 0.24);
     }
-    h1 { font-size: clamp(2rem, 5vw, 3.2rem); margin: 16px 0 10px; letter-spacing: -0.03em; }
-    p { color: #8f9bb3; max-width: 640px; line-height: 1.6; margin: 0 0 28px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    h1 {
+      font-size: clamp(2rem, 5vw, 3.25rem); font-weight: 650;
+      margin: 18px 0 12px; letter-spacing: -0.035em; line-height: 1.08;
+    }
+    .lead {
+      color: var(--muted); max-width: 620px; font-size: 15px; line-height: 1.65;
+      margin: 0 0 32px;
+    }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px;
+    }
     .sk {
-      height: 140px; border-radius: 14px;
-      background: #11141b;
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      height: 136px; border-radius: 14px;
+      background: linear-gradient(110deg, var(--surface) 30%, #161d29 50%, var(--surface) 70%);
+      background-size: 220% 100%;
+      border: 1px solid var(--border);
+      animation: shimmer 2.2s linear infinite;
+      padding: 18px;
+      display: flex; flex-direction: column; justify-content: flex-end; gap: 8px;
+    }
+    .sk span {
+      display: block; height: 8px; border-radius: 4px;
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .sk span:first-child { width: 42%; height: 7px; background: rgba(110, 168, 254, 0.18); }
+    .sk span:last-child { width: 78%; }
+    @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -20% 0; } }
+    @media (max-width: 720px) {
+      .telemetry { padding: 10px 14px; }
+      .ticker { margin-left: 0; width: 100%; }
+      .ticker .preview { max-width: 140px; }
+      .skip-btn { margin-left: auto; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .dot, .sk { animation: none; }
     }
   </style>
 </head>
 <body>
-  <div class="wrap">
+  <header class="telemetry" id="telemetry" data-state="offline" role="status" aria-live="polite">
+    <span class="status-pill"><i class="dot" aria-hidden="true"></i><span id="status-label">OFFLINE PREVIEW</span></span>
+    <span class="meta">
+      <span id="provider">local</span><span class="sep">/</span><strong id="model">deterministic-seed</strong>
+    </span>
+    <span class="download" id="download" hidden>
+      <span>WebGPU</span>
+      <span class="bar" aria-hidden="true"><i id="download-bar"></i></span>
+      <span id="download-pct">0%</span>
+    </span>
+    <span class="ticker">
+      <span class="preview" id="token-preview">Awaiting live stream…</span>
+      <span class="metric" id="tok-rate">0.0 tok/s</span>
+      <span class="metric" id="elapsed">0 ms</span>
+    </span>
+    <button type="button" class="skip-btn" id="skip-cover">View Offline Preview</button>
+  </header>
+
+  <main class="wrap">
     <span class="eyebrow">JIT-genUI Runtime</span>
     <h1>Static-First Generative UI</h1>
-    <p>Preparing sandboxed runtime &amp; seed bundle…</p>
-    <div class="grid">
-      <div class="sk"></div>
-      <div class="sk"></div>
-      <div class="sk"></div>
-      <div class="sk"></div>
-    </div>
-  </div>
+    <p class="lead">Preparing the sandboxed interface, streaming layout telemetry, and local seed bundle…</p>
+    <section class="grid" aria-hidden="true">
+      <div class="sk"><span></span><span></span></div>
+      <div class="sk"><span></span><span></span></div>
+      <div class="sk"><span></span><span></span></div>
+      <div class="sk"><span></span><span></span></div>
+    </section>
+  </main>
 </body>
 </html>

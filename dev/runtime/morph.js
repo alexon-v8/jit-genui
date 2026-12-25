@@ -7,7 +7,8 @@ import { mountSandboxed, sanitizeUrl } from './sandbox.js';
 import { validateWithRepair } from './validator.js';
 import { createStore, createCache, computeContentHash } from './store.js';
 import { resolveRawRefs, createCoherenceReceipt, createChunkScheduler } from './splitter.js';
-import { createInferenceEngine, sanitizeModelId, parseHuggingFaceRef, synthesizeDesignGrammar } from './inference.js';
+import { createInferenceEngine, sanitizeModelId, parseHuggingFaceRef, synthesizeDesignGrammar, pingLocalServer, isAllowedLocalEndpoint } from './inference.js';
+import { cleanStreamOutput, createIframeFlushController, throttleStreamCallback } from './streamer.js';
 import { loadOrchestrationConfig, createOrchestrator } from './orchestrator.js';
 import { mountHud } from './hud.js';
 
@@ -443,14 +444,42 @@ export async function fetchWithFallback(url, { timeoutMs = 4000, as = 'json' } =
   }
 }
 
+const VALID_SYNTHESIS_MODES = new Set(['freeform', 'hybrid-stream', 'slot-strict']);
+
+function isLocalHttpUrl(urlString) {
+  try {
+    const parsed = new URL(urlString);
+    if (parsed.protocol !== 'http:') return false;
+    return (
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === '[::1]'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function clampTemperature(value, fallback = 0.7) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(0.95, Math.max(0.25, Math.round(num * 20) / 20));
+}
+
 /**
- * Strictly parses ?seed=<https-url> and ?model=<hf-repo-or-url> from query string.
+ * Strictly parses ?seed=<https-url>, ?model=<hf-repo-or-url>, ?variantSeed=<int>,
+ * ?endpoint=<https-or-localhost-url>, ?synthesisMode=<freeform|hybrid-stream|slot-strict>,
+ * ?vibe=<text>, and ?temperature=<0.25..0.95> from query string.
  * Never returns raw HTML or unsafe URL schemes.
  */
 export function parseQueryConfig(search = typeof globalThis.location?.search === 'string' ? globalThis.location.search : '') {
   const params = new URLSearchParams(String(search ?? ''));
   let seedUrl = null;
   let modelId = null;
+  let endpoint = null;
+  let synthesisMode = null;
+  let vibe = null;
+  let temperature = null;
 
   const rawSeed = params.get('seed');
   if (rawSeed) {
@@ -496,7 +525,50 @@ export function parseQueryConfig(search = typeof globalThis.location?.search ===
     }
   }
 
-  return { seedUrl, modelId, variantSeed };
+  const rawEndpoint = params.get('endpoint');
+  if (rawEndpoint) {
+    const trimmed = rawEndpoint.trim();
+    if (trimmed && !hasControlChars(trimmed) && trimmed.length <= 500) {
+      if (trimmed.toLowerCase().startsWith('https://')) {
+        try {
+          const parsed = new URL(trimmed);
+          if (parsed.protocol === 'https:') {
+            endpoint = parsed.href;
+          }
+        } catch {
+          endpoint = null;
+        }
+      } else if (trimmed.toLowerCase().startsWith('http://') && isLocalHttpUrl(trimmed)) {
+        endpoint = new URL(trimmed).href;
+      }
+    }
+  }
+
+  const rawSynthesisMode = params.get('synthesisMode');
+  if (rawSynthesisMode) {
+    const candidate = rawSynthesisMode.trim().toLowerCase();
+    if (VALID_SYNTHESIS_MODES.has(candidate)) {
+      synthesisMode = candidate;
+    }
+  }
+
+  const rawVibe = params.get('vibe');
+  if (rawVibe !== null && rawVibe !== '') {
+    const trimmed = rawVibe.trim().slice(0, 200);
+    if (trimmed && !hasControlChars(trimmed)) {
+      vibe = trimmed;
+    }
+  }
+
+  const rawTemp = params.get('temperature');
+  if (rawTemp !== null && rawTemp !== '') {
+    const parsedTemp = Number(rawTemp.trim());
+    if (Number.isFinite(parsedTemp)) {
+      temperature = clampTemperature(parsedTemp);
+    }
+  }
+
+  return { seedUrl, modelId, variantSeed, endpoint, synthesisMode, vibe, temperature };
 }
 
 /**
@@ -1166,11 +1238,11 @@ export async function boot(options = {}) {
   const splitterConfig =
     splitterJson && Array.isArray(splitterJson.chunks) ? splitterJson : buildDefaultSplitterConfig();
   const _contextSchema = contextSchemaJson || BEGINNER_DEFAULTS.contextSchema;
-  const _guardrails = guardrailsJson || BEGINNER_DEFAULTS.guardrails;
+  const guardrails = guardrailsJson && typeof guardrailsJson === 'object' ? guardrailsJson : BEGINNER_DEFAULTS.guardrails;
+  const allowLocalHttpInference = guardrails.allowLocalHttpInference !== false;
   const _components = componentsJson || null;
   const _examples = examplesJson || null;
   void _contextSchema;
-  void _guardrails;
   void _components;
   void _examples;
 
@@ -1180,8 +1252,43 @@ export async function boot(options = {}) {
       : typeof lockedInitial?.variantSeed === 'number'
         ? lockedInitial.variantSeed
         : 0;
+  let rollNonce = 0;
+  let synthesisMode =
+    query.synthesisMode ||
+    (VALID_SYNTHESIS_MODES.has(String(provider.synthesisMode || '').toLowerCase())
+      ? String(provider.synthesisMode).toLowerCase()
+      : 'freeform');
+  let vibePrompt = query.vibe || '';
+  let temperature =
+    query.temperature !== null
+      ? query.temperature
+      : clampTemperature(provider.temperature, 0.7);
   let isLocked = Boolean(lockedInitial && query.variantSeed === null);
   let activeVariant = selectVariant(variantsJson, variantSeed);
+
+  // Sanitize provider endpoints against guardrails (allow localhost HTTP when enabled)
+  const isEndpointAllowed = (url) => {
+    if (!url || typeof url !== 'string') return false;
+    const trimmed = url.trim();
+    if (trimmed.toLowerCase().startsWith('https://')) {
+      return isAllowedLocalEndpoint(trimmed);
+    }
+    if (allowLocalHttpInference && isLocalHttpUrl(trimmed)) {
+      return isAllowedLocalEndpoint(trimmed);
+    }
+    return false;
+  };
+
+  const sanitizedProvider = { ...provider };
+  if (sanitizedProvider.localServerUrl && !isEndpointAllowed(sanitizedProvider.localServerUrl)) {
+    sanitizedProvider.localServerUrl = '';
+  }
+  if (sanitizedProvider.proxyEndpoint && !isEndpointAllowed(sanitizedProvider.proxyEndpoint)) {
+    sanitizedProvider.proxyEndpoint = '';
+  }
+  if (sanitizedProvider.byokEndpoint && !isEndpointAllowed(sanitizedProvider.byokEndpoint)) {
+    sanitizedProvider.byokEndpoint = '';
+  }
 
   // Optional hooks.js (same-origin/local only)
   let hooks = null;
@@ -1218,12 +1325,22 @@ export async function boot(options = {}) {
   // Initialize dynamic inference engine (zero hardcoded AI models)
   const inference = createInferenceEngine({
     defaultAiConfig,
-    providerConfig: provider,
+    providerConfig: sanitizedProvider,
     seedData: { contentMd, data, assets, meta, i18n },
     variantConfig: activeVariant,
   });
 
-  if (query.modelId) {
+  if (query.endpoint && isEndpointAllowed(query.endpoint)) {
+    const localEndpoint = isLocalHttpUrl(query.endpoint);
+    inference.setProviderOverride({
+      mode: localEndpoint ? 'local-server' : 'byok',
+      endpoint: query.endpoint,
+      localServerUrl: localEndpoint ? query.endpoint : '',
+      byokEndpoint: localEndpoint ? '' : query.endpoint,
+      modelId: query.modelId ? sanitizeModelId(query.modelId) : '',
+      model: query.modelId ? sanitizeModelId(query.modelId) : '',
+    });
+  } else if (query.modelId) {
     const hf = parseHuggingFaceRef(query.modelId);
     if (hf.valid) {
       inference.setProviderOverride({
@@ -1284,13 +1401,24 @@ export async function boot(options = {}) {
   // Cache setup
   const cacheTtlMs = typeof budget.cacheTtlMs === 'number' ? budget.cacheTtlMs : 86400000;
   const cache = createCache({ defaultTtlMs: cacheTtlMs });
-  let cacheKey = await computeContentHash({
-    context: getContext(),
-    rawSlice: contentMd.slice(0, 4096) + JSON.stringify(data).slice(0, 4096),
-    prompt: activeVariant.id,
-    activeModelId: inference.getActiveConfig().modelId || 'local-deterministic',
-    variantSeed: String(variantSeed),
-  });
+  const buildHashInput = (extra = {}) => {
+    const activeCfg = inference.getActiveConfig();
+    return {
+      context: getContext(),
+      rawSlice: contentMd.slice(0, 4096) + JSON.stringify(data).slice(0, 4096),
+      prompt: activeVariant.id,
+      activeModelId: activeCfg.modelId || 'local-deterministic',
+      provider: activeCfg.provider || 'local-deterministic',
+      modelId: activeCfg.modelId || 'local-deterministic',
+      variantSeed: String(variantSeed),
+      rollNonce,
+      synthesisMode,
+      vibePrompt,
+      temperature,
+      ...extra,
+    };
+  };
+  let cacheKey = await computeContentHash(buildHashInput());
 
   // Build skeleton body reserving minHeight for zero CLS
   const chunkMap = new Map();
@@ -1313,12 +1441,149 @@ export async function boot(options = {}) {
   const chunkTokens = {};
   let totalLatencyMs = 0;
   let totalTokens = 0;
+  let tokensPerSec = 0;
+  let elapsedMs = 0;
+  let isStreaming = false;
+  let downloadProgress = null;
+  let downloadText = '';
+  let lastError = '';
+  let advisoryWarnings = [];
+  let skipCacheNextRun = false;
+
+  const isLiveProvider = (cfg) => {
+    const p = String(cfg?.provider || '').toLowerCase();
+    return (
+      p === 'byok' ||
+      p === 'proxy' ||
+      p === 'huggingface' ||
+      p === 'local-server' ||
+      p === 'local-weights'
+    );
+  };
+
+  let modeState = isLiveProvider(inference.getActiveConfig()) ? 'ai-live' : 'offline-preview';
 
   const revealOnce = () => {
     if (revealed) return;
     revealed = true;
     revealStage(coverEl, stageEl);
   };
+
+  const COVER_STATUS_MAP = {
+    offline: 'OFFLINE PREVIEW',
+    connecting: 'CONNECTING AI',
+    streaming: 'STREAMING',
+    live: 'LIVE AI',
+  };
+
+  let coverSkipBound = false;
+  const bindCoverSkipButton = () => {
+    if (coverSkipBound || !coverEl) return;
+    try {
+      const btn = coverEl.contentDocument?.getElementById('skip-cover');
+      if (btn) {
+        coverSkipBound = true;
+        btn.addEventListener('click', () => {
+          clearTimeout(safetyTimer);
+          revealOnce();
+        });
+      }
+    } catch {
+      // Cross-origin cover falls back to postMessage
+    }
+  };
+  if (coverEl && typeof coverEl.addEventListener === 'function') {
+    coverEl.addEventListener('load', bindCoverSkipButton);
+    bindCoverSkipButton();
+  }
+
+  const postCoverTelemetry = (payload = {}) => {
+    try {
+      const doc = coverEl?.contentDocument;
+      if (doc) {
+        const bar = doc.getElementById('telemetry');
+        const statusLabel = doc.getElementById('status-label');
+        const providerEl = doc.getElementById('provider');
+        const modelEl = doc.getElementById('model');
+        const dlWrap = doc.getElementById('download');
+        const dlBar = doc.getElementById('download-bar');
+        const dlPct = doc.getElementById('download-pct');
+        const previewEl = doc.getElementById('token-preview');
+        const rateEl = doc.getElementById('tok-rate');
+        const elapsedEl = doc.getElementById('elapsed');
+        const rawState = String(payload.status || payload.state || (payload.streaming ? 'streaming' : modeState === 'ai-live' ? 'live' : 'offline')).toLowerCase();
+        if (bar && COVER_STATUS_MAP[rawState]) {
+          bar.setAttribute('data-state', rawState);
+          if (statusLabel) statusLabel.textContent = COVER_STATUS_MAP[rawState];
+        }
+        if (providerEl && typeof payload.provider === 'string' && payload.provider.trim()) {
+          providerEl.textContent = payload.provider.trim().slice(0, 32);
+        }
+        if (modelEl && typeof (payload.model || payload.modelId) === 'string') {
+          const m = String(payload.model || payload.modelId).trim();
+          if (m) modelEl.textContent = m.slice(0, 64);
+        }
+        const pctRaw = typeof payload.downloadProgress === 'number' ? payload.downloadProgress : payload.progress;
+        if (dlWrap && dlBar && dlPct && typeof pctRaw === 'number' && Number.isFinite(pctRaw)) {
+          const pct = Math.max(0, Math.min(100, Math.round(pctRaw)));
+          dlWrap.hidden = pct >= 100 && !payload.downloading;
+          dlBar.style.width = `${pct}%`;
+          dlPct.textContent = `${pct}%`;
+        }
+        if (previewEl && typeof payload.tokenPreview === 'string') {
+          previewEl.textContent = payload.tokenPreview.replace(/\s+/g, ' ').trim().slice(-64) || 'Awaiting live stream…';
+        }
+        const rate = typeof payload.tokensPerSec === 'number' ? payload.tokensPerSec : payload.tokPerSec;
+        if (rateEl && typeof rate === 'number' && Number.isFinite(rate)) {
+          rateEl.textContent = `${rate.toFixed(1)} tok/s`;
+        }
+        if (elapsedEl && typeof payload.elapsedMs === 'number' && Number.isFinite(payload.elapsedMs)) {
+          elapsedEl.textContent = `${Math.max(0, Math.round(payload.elapsedMs))} ms`;
+        }
+        bindCoverSkipButton();
+        return;
+      }
+    } catch {
+      // Cross-origin cover falls back to postMessage
+    }
+    try {
+      coverEl?.contentWindow?.postMessage(
+        {
+          type: 'jit-cover-telemetry',
+          ...payload,
+        },
+        '*'
+      );
+    } catch {
+      // Ignore cross-frame postMessage errors
+    }
+  };
+
+  const throttledCoverTelemetry = throttleStreamCallback((payload) => {
+    postCoverTelemetry(payload);
+    if (hud) {
+      hud.update({
+        modeState,
+        isStreaming: Boolean(payload.streaming),
+        tokensPerSec: payload.tokensPerSec ?? tokensPerSec,
+        elapsedMs: payload.elapsedMs ?? elapsedMs,
+        totalTokens: payload.tokens ?? totalTokens,
+        downloadProgress: payload.progress ?? downloadProgress,
+        downloadText: payload.progressText ?? downloadText,
+        lastError: payload.error ?? lastError,
+      });
+    }
+  }, 120);
+
+  // Listen for "View Offline Preview" postMessage fallback
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('message', (event) => {
+      if (event?.data?.type === 'jit-skip-cover') {
+        clearTimeout(safetyTimer);
+        revealOnce();
+      }
+    });
+  }
 
   // Safety timeout so cover never hangs if iframe ready event is delayed
   const safetyTimer = setTimeout(revealOnce, 1200);
@@ -1329,29 +1594,50 @@ export async function boot(options = {}) {
     const activeCfg = inference.getActiveConfig();
     const chunkStates = scheduler ? scheduler.getStates() : {};
     const telemetry = inference.getTelemetry();
+    const effectiveProvider = telemetry.provider || activeCfg.provider || 'local-deterministic';
+    const effectiveModelId = telemetry.modelId || activeCfg.modelId || 'local-deterministic';
+    const effectiveError = lastError || telemetry.lastError || '';
+    const effectiveModeState =
+      telemetry.modeState === 'ai-live' || modeState === 'ai-live'
+        ? isLiveProvider(activeCfg) && !effectiveError
+          ? 'ai-live'
+          : modeState
+        : 'offline-preview';
 
     const snapshot = {
       mode,
+      modeState: effectiveModeState,
+      synthesisMode,
+      vibePrompt,
+      temperature,
       orchestrationMode: orchestrator.getMode(),
       activeProvider: activeCfg.provider,
-      activeModelId: activeCfg.modelId || 'local-deterministic',
+      activeModelId: effectiveModelId,
       activeAgent: lastAgentUsed,
       archetype: activeVariant.id,
       variantSeed,
+      rollNonce,
       locked: isLocked,
       cacheKey,
       budget: budgetResult,
       state: store.getAll(),
       strippedCount,
       validationReport,
+      advisoryWarnings,
       chunkStates,
+      lastError: effectiveError,
       telemetry: {
-        provider: telemetry.provider || activeCfg.provider,
-        modelId: telemetry.modelId || activeCfg.modelId,
+        provider: effectiveProvider,
+        modelId: effectiveModelId,
+        modeState: effectiveModeState,
         lastLatencyMs: telemetry.lastLatencyMs || 0,
         totalLatencyMs: Math.round(totalLatencyMs),
+        elapsedMs: Math.round(elapsedMs || totalLatencyMs),
         totalTokens: Math.round(totalTokens),
+        tokensPerSec: Number(tokensPerSec) || 0,
+        isStreaming,
         calls: telemetry.calls || 0,
+        lastError: effectiveError,
         chunkLatencies,
         chunkTokens,
       },
@@ -1365,14 +1651,26 @@ export async function boot(options = {}) {
     if (hud) {
       hud.update({
         mode: orchestrator.getMode(),
-        provider: telemetry.provider || activeCfg.provider || 'local-deterministic',
-        modelId: telemetry.modelId || activeCfg.modelId || 'local-deterministic',
+        modeState: effectiveModeState,
+        synthesisMode,
+        vibePrompt,
+        temperature,
+        provider: effectiveProvider,
+        modelId: effectiveModelId,
         activeAgent: lastAgentUsed,
         archetype: activeVariant.id,
         variantSeed,
+        rollNonce,
         locked: isLocked,
         totalLatencyMs: Math.round(totalLatencyMs),
+        elapsedMs: Math.round(elapsedMs || totalLatencyMs),
         totalTokens: Math.round(totalTokens),
+        tokensPerSec: Number(tokensPerSec) || 0,
+        isStreaming,
+        downloadProgress,
+        downloadText,
+        lastError: effectiveError,
+        advisoryWarnings,
         chunks: chunkStates,
         feedback: overrideNote || undefined,
       });
@@ -1392,12 +1690,19 @@ export async function boot(options = {}) {
     const upstreamReceipt = depIds.map((id) => receipts[id]).find(Boolean) || null;
 
     const ctx = getContext();
+    const activeCfgForSlot = inference.getActiveConfig();
     const slotCacheKey = await computeContentHash({
       context: ctx,
       rawSlice: `${slotName}:${rawSliceMd.slice(0, 1024)}:${JSON.stringify(rawSliceData ?? {}).slice(0, 1024)}`,
       prompt: `${activeVariant.id}:${slotName}`,
-      activeModelId: inference.getActiveConfig().modelId || 'local-deterministic',
+      activeModelId: activeCfgForSlot.modelId || 'local-deterministic',
+      provider: activeCfgForSlot.provider || 'local-deterministic',
+      modelId: activeCfgForSlot.modelId || 'local-deterministic',
       variantSeed: String(variantSeed),
+      rollNonce,
+      synthesisMode,
+      vibePrompt,
+      temperature,
     });
 
     callHook('beforeCompile', { slotName, context: ctx, reason });
@@ -1406,7 +1711,7 @@ export async function boot(options = {}) {
     let resultLatency = 0;
     let resultTokens = 0;
 
-    const cachedChunk = await cache.get(slotCacheKey, { allowStale: true });
+    const cachedChunk = !skipCacheNextRun ? await cache.get(slotCacheKey, { allowStale: true }) : null;
     if (cachedChunk && cachedChunk.value && typeof cachedChunk.value.html === 'string' && !cachedChunk.isStale && reason === 'boot') {
       resultHtml = cachedChunk.value.html;
       resultLatency = 0;
@@ -1439,21 +1744,33 @@ export async function boot(options = {}) {
       lastAgentUsed = pipeResult.agentUsed || lastAgentUsed;
     }
 
+    const slotEnforcement =
+      synthesisMode === 'freeform'
+        ? (contract?.freeformEnforcement || 'advisory')
+        : 'strict';
+
     const validated = validateWithRepair(
       slotName,
       resultHtml,
       contract,
       assets,
       (issues, badHtml) => deterministicRepairSlot(slotName, issues, badHtml, contract, meta),
-      fallbackHtml
+      fallbackHtml,
+      { enforcement: slotEnforcement }
     );
 
     validationReport[slotName] = {
       valid: validated.valid,
       repaired: validated.repaired,
       fellBack: validated.fellBack,
+      advisory: Boolean(validated.advisory),
+      enforcement: validated.enforcement || slotEnforcement,
       issues: validated.issues,
+      warnings: Array.isArray(validated.warnings) ? validated.warnings : [],
     };
+    if (validated.advisory && Array.isArray(validated.warnings) && validated.warnings.length > 0) {
+      advisoryWarnings = Array.from(new Set([...advisoryWarnings, ...validated.warnings.map((w) => `[${slotName}] ${w}`)]));
+    }
 
     callHook('afterValidate', { slotName, validationReport: validationReport[slotName] });
 
@@ -1590,21 +1907,231 @@ export async function boot(options = {}) {
     },
   });
 
-  const rerunAllChunks = async (note = '') => {
+  let activeFreeformAbort = null;
+
+  const runFreeformSynthesis = async (note = '') => {
+    const activeCfg = inference.getActiveConfig();
+    if (!isLiveProvider(activeCfg) || typeof inference.generateFreeform !== 'function') {
+      return false;
+    }
+
+    if (activeFreeformAbort) {
+      try {
+        activeFreeformAbort.abort();
+      } catch {
+        // Ignore abort errors
+      }
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    activeFreeformAbort = controller;
+
+    scheduler.cancelAll();
+    isStreaming = true;
+    lastError = '';
+    advisoryWarnings = [];
+    tokensPerSec = 0;
+    elapsedMs = 0;
+    totalTokens = 0;
+    modeState = 'ai-live';
+    syncDiagnosticsAndHud(note || `Streaming with ${activeCfg.modelId || activeCfg.provider}...`);
+
+    postCoverTelemetry({
+      status: 'CONNECTING AI',
+      provider: activeCfg.provider,
+      modelId: activeCfg.modelId || activeCfg.provider,
+      streaming: true,
+      tokensPerSec: 0,
+      elapsedMs: 0,
+    });
+
+    const flushController = createIframeFlushController({
+      debounceMs: 500,
+      minChars: 250,
+      onFlush(cleanedHtml) {
+        if (!cleanedHtml) return;
+        mounted?.updateFreeform?.(cleanedHtml, { isFinal: false });
+        revealOnce();
+      },
+    });
+
+    try {
+      const result = await inference.generateFreeform({
+        contentMd,
+        data,
+        assets,
+        modelHtml,
+        vibePrompt,
+        temperature,
+        signal: controller?.signal,
+        onProgress(progressInfo) {
+          if (typeof progressInfo === 'number') {
+            downloadProgress = progressInfo <= 1 ? progressInfo * 100 : progressInfo;
+          } else if (progressInfo && typeof progressInfo === 'object') {
+            const p = progressInfo.progress ?? progressInfo.percent;
+            if (typeof p === 'number' && Number.isFinite(p)) {
+              downloadProgress = p <= 1 ? p * 100 : p;
+            }
+            if (progressInfo.text || progressInfo.status) {
+              downloadText = String(progressInfo.text || progressInfo.status);
+            }
+          }
+          throttledCoverTelemetry({
+            status: 'CONNECTING AI',
+            provider: activeCfg.provider,
+            modelId: activeCfg.modelId || activeCfg.provider,
+            progress: downloadProgress,
+            progressText: downloadText,
+            streaming: true,
+          });
+        },
+        onToken(chunk) {
+          if (controller?.signal?.aborted) return;
+          const delta = typeof chunk === 'string' ? chunk : chunk?.delta || '';
+          const cleaned =
+            typeof chunk === 'object' && typeof chunk?.cleaned === 'string'
+              ? chunk.cleaned
+              : cleanStreamOutput(typeof chunk === 'string' ? chunk : chunk?.raw || delta);
+          if (typeof chunk === 'object') {
+            if (Number.isFinite(chunk.tokens)) totalTokens = chunk.tokens;
+            if (Number.isFinite(chunk.elapsedMs)) elapsedMs = chunk.elapsedMs;
+            if (Number.isFinite(chunk.tokensPerSec)) tokensPerSec = chunk.tokensPerSec;
+          }
+          throttledCoverTelemetry({
+            status: 'STREAMING',
+            provider: activeCfg.provider,
+            modelId: activeCfg.modelId || activeCfg.provider,
+            streaming: true,
+            tokens: totalTokens,
+            elapsedMs,
+            tokensPerSec,
+            preview: delta.slice(-80),
+          });
+          if (cleaned) {
+            flushController.push(cleaned, delta);
+          }
+        },
+      });
+
+      if (controller?.signal?.aborted) return true;
+
+      if (result?.error || result?.modeState === 'offline-preview') {
+        lastError = result?.error || inference.getTelemetry()?.lastError || 'Live AI synthesis failed.';
+        modeState = 'offline-preview';
+        isStreaming = false;
+        downloadProgress = null;
+        postCoverTelemetry({
+          status: 'OFFLINE PREVIEW',
+          provider: activeCfg.provider,
+          modelId: activeCfg.modelId || activeCfg.provider,
+          error: lastError,
+          streaming: false,
+        });
+        syncDiagnosticsAndHud(`AI error: ${lastError}`);
+        return false;
+      }
+
+      const finalHtml = cleanStreamOutput(result?.html || result?.cleaned || '');
+      if (finalHtml) {
+        flushController.flush(finalHtml);
+        mounted?.updateFreeform?.(finalHtml, { isFinal: true });
+        revealOnce();
+
+        const advisory = validateWithRepair(
+          'hero',
+          finalHtml,
+          contract,
+          assets,
+          null,
+          '',
+          { enforcement: 'advisory' }
+        );
+        const warnings = Array.isArray(advisory.warnings)
+          ? advisory.warnings
+          : Array.isArray(advisory.issues)
+            ? advisory.issues
+            : [];
+        advisoryWarnings = warnings;
+        validationReport.freeform = {
+          valid: true,
+          repaired: false,
+          fellBack: false,
+          advisory: true,
+          enforcement: 'advisory',
+          issues: [],
+          warnings,
+        };
+      }
+
+      if (Number.isFinite(result?.tokens)) totalTokens = result.tokens;
+      if (Number.isFinite(result?.latencyMs)) {
+        totalLatencyMs = result.latencyMs;
+        elapsedMs = result.latencyMs;
+      }
+      if (Number.isFinite(result?.tokensPerSec)) tokensPerSec = result.tokensPerSec;
+      isStreaming = false;
+      downloadProgress = null;
+      downloadText = '';
+      modeState = 'ai-live';
+      postCoverTelemetry({
+        status: 'LIVE AI',
+        provider: activeCfg.provider,
+        modelId: activeCfg.modelId || activeCfg.provider,
+        streaming: false,
+        tokens: totalTokens,
+        elapsedMs,
+        tokensPerSec,
+      });
+      syncDiagnosticsAndHud(note || `Live AI ready (${activeCfg.modelId || activeCfg.provider})`);
+      return true;
+    } catch (err) {
+      if (controller?.signal?.aborted) return true;
+      lastError = err?.message || String(err);
+      modeState = 'offline-preview';
+      isStreaming = false;
+      downloadProgress = null;
+      postCoverTelemetry({
+        status: 'OFFLINE PREVIEW',
+        provider: activeCfg.provider,
+        modelId: activeCfg.modelId || activeCfg.provider,
+        error: lastError,
+        streaming: false,
+      });
+      syncDiagnosticsAndHud(`AI error: ${lastError}`);
+      return false;
+    } finally {
+      flushController.reset();
+      if (activeFreeformAbort === controller) {
+        activeFreeformAbort = null;
+      }
+    }
+  };
+
+  const rerunAllChunks = async (note = '', { bypassCache = false } = {}) => {
+    skipCacheNextRun = Boolean(bypassCache);
     scheduler.cancelAll();
     scheduler.reset();
     totalLatencyMs = 0;
     totalTokens = 0;
-    cacheKey = await computeContentHash({
-      context: getContext(),
-      rawSlice: contentMd.slice(0, 4096) + JSON.stringify(data).slice(0, 4096),
-      prompt: activeVariant.id,
-      activeModelId: inference.getActiveConfig().modelId || 'local-deterministic',
-      variantSeed: String(variantSeed),
-    });
+    elapsedMs = 0;
+    tokensPerSec = 0;
+    advisoryWarnings = [];
+    cacheKey = await computeContentHash(buildHashInput());
+
+    const activeCfg = inference.getActiveConfig();
+    if (synthesisMode === 'freeform' && isLiveProvider(activeCfg)) {
+      const handled = await runFreeformSynthesis(note);
+      if (handled) {
+        skipCacheNextRun = false;
+        return;
+      }
+    } else {
+      modeState = isLiveProvider(activeCfg) && !lastError ? 'ai-live' : 'offline-preview';
+    }
+
     for (const slotName of SLOT_NAMES) {
       await scheduler.trigger(slotName, 'manual-refresh');
     }
+    skipCacheNextRun = false;
     syncDiagnosticsAndHud(note);
   };
 
@@ -1613,33 +2140,117 @@ export async function boot(options = {}) {
       rootEl: hudRootEl,
       initialState: {
         mode: orchestrator.getMode(),
+        modeState,
+        synthesisMode,
+        vibePrompt,
+        temperature,
         provider: inference.getActiveConfig().provider || 'local-deterministic',
         modelId: inference.getActiveConfig().modelId || 'local-deterministic',
         activeAgent: lastAgentUsed,
         archetype: activeVariant.id,
         variantSeed,
+        rollNonce,
         locked: isLocked,
         chunks: scheduler.getStates(),
         totalLatencyMs: 0,
         totalTokens: 0,
+        tokensPerSec: 0,
+        elapsedMs: 0,
+        isStreaming: false,
+        lastError,
+        advisoryWarnings,
       },
       async onSwitchProvider(override) {
-        inference.setProviderOverride(override);
-        await rerunAllChunks(`Switched provider: ${override.mode}`);
+        lastError = '';
+        downloadProgress = null;
+        downloadText = '';
+        if (override?.type === 'default-ai' || override?.useDefaultConfig) {
+          const cfgUrl = resolveAssetUrl(override.configUrl || './dev/AIs/default.json', globalThis.location?.href);
+          const loadedDefault = cfgUrl ? await fetchWithFallback(cfgUrl, { as: 'json', timeoutMs: 4000 }) : null;
+          if (!loadedDefault || typeof loadedDefault !== 'object') {
+            throw new Error('Could not load /dev/AIs/default.json.');
+          }
+          const hfRef = loadedDefault.hfRepo || loadedDefault.repo || loadedDefault.modelId || '';
+          if (!hfRef) {
+            throw new Error('/dev/AIs/default.json does not specify an hfRepo or modelId.');
+          }
+          inference.setProviderOverride({
+            mode: 'huggingface',
+            hfRef,
+            modelId: sanitizeModelId(loadedDefault.modelId || hfRef),
+            runtimeUrl: loadedDefault.runtimeUrl || loadedDefault.wasmLibUrl || null,
+          });
+          modeState = 'ai-live';
+          await rerunAllChunks(`Loaded default AI: ${loadedDefault.modelId || hfRef}`, { bypassCache: true });
+          return;
+        }
+        const normalizedMode = override?.mode || override?.type || 'default';
+        if ((normalizedMode === 'local-server' || normalizedMode === 'byok') && override.endpoint && !isEndpointAllowed(override.endpoint)) {
+          throw new Error(`Endpoint blocked by guardrails: ${override.endpoint}`);
+        }
+        inference.setProviderOverride({
+          ...override,
+          mode: normalizedMode === 'local' ? 'local-weights' : normalizedMode,
+        });
+        modeState = isLiveProvider(inference.getActiveConfig()) ? 'ai-live' : 'offline-preview';
+        await rerunAllChunks(`Switched provider: ${normalizedMode}`, { bypassCache: true });
+      },
+      async onPingLocalServer(endpoint) {
+        return await pingLocalServer(endpoint);
+      },
+      async onVibeSubmit(promptText) {
+        vibePrompt = String(promptText ?? '').trim();
+        rollNonce += 1;
+        variantSeed += 1;
+        const grammarOut = synthesizeDesignGrammar({
+          prompt: vibePrompt,
+          seed: variantSeed,
+          archetype: activeVariant.id,
+        });
+        activeVariant = {
+          ...activeVariant,
+          id: grammarOut.grammar.id,
+          label: grammarOut.grammar.label,
+          css: grammarOut.css,
+        };
+        mounted?.updateCss(grammarOut.css, grammarOut.grammar.id);
+        await rerunAllChunks(
+          vibePrompt ? `Vibe: ${vibePrompt} (roll #${rollNonce})` : `Cleared vibe (roll #${rollNonce})`,
+          { bypassCache: true }
+        );
+      },
+      async onFreedomChange(nextTemp) {
+        temperature = clampTemperature(nextTemp, 0.7);
+        rollNonce += 1;
+        await rerunAllChunks(`Freedom ${temperature.toFixed(2)} (roll #${rollNonce})`, { bypassCache: true });
+      },
+      async onSynthesisModeChange(nextMode) {
+        const candidate = String(nextMode || '').trim().toLowerCase();
+        if (!VALID_SYNTHESIS_MODES.has(candidate)) {
+          throw new Error(`Unknown synthesis mode: ${nextMode}`);
+        }
+        synthesisMode = candidate;
+        rollNonce += 1;
+        await rerunAllChunks(`Synthesis mode: ${synthesisMode}`, { bypassCache: true });
       },
       async onReroll() {
+        rollNonce += 1;
         variantSeed = variantSeed + 1;
         activeVariant = selectVariant(variantsJson, variantSeed);
         mounted?.updateCss(activeVariant.css || '', activeVariant.id);
-        await rerunAllChunks(`Variant: ${activeVariant.id} (seed ${variantSeed})`);
+        await rerunAllChunks(`Variant: ${activeVariant.id} (seed ${variantSeed}, roll #${rollNonce})`, { bypassCache: true });
       },
       onToggleLock() {
         isLocked = !isLocked;
         if (isLocked) {
           writeLockedVersion({
             variantSeed,
+            rollNonce,
             archetype: activeVariant.id,
             modelId: inference.getActiveConfig().modelId,
+            synthesisMode,
+            vibePrompt,
+            temperature,
           });
         } else {
           writeLockedVersion(null);
@@ -1649,13 +2260,22 @@ export async function boot(options = {}) {
       async onShareLink() {
         const url = new URL(globalThis.location?.href || 'http://localhost/');
         url.searchParams.set('variantSeed', String(variantSeed));
+        url.searchParams.set('synthesisMode', synthesisMode);
+        url.searchParams.set('temperature', temperature.toFixed(2));
+        if (vibePrompt) {
+          url.searchParams.set('vibe', vibePrompt);
+        }
         await copyTextSafely(url.href);
-        syncDiagnosticsAndHud(`Copied link: ?variantSeed=${variantSeed}`);
+        syncDiagnosticsAndHud(`Copied link: ${url.search}`);
         return url.href;
       },
       async onResetDefault() {
+        lastError = '';
+        downloadProgress = null;
+        downloadText = '';
         inference.clearProviderOverride();
-        await rerunAllChunks('Reverted to default provider');
+        modeState = isLiveProvider(inference.getActiveConfig()) ? 'ai-live' : 'offline-preview';
+        await rerunAllChunks('Reverted to offline preview', { bypassCache: true });
       },
     });
   }
@@ -1687,6 +2307,8 @@ export async function boot(options = {}) {
         rawPrompt === 'surprise'
           ? SURPRISE_PROMPTS[(variantSeed + 1) % SURPRISE_PROMPTS.length]
           : String(rawPrompt || '').trim();
+      vibePrompt = promptText;
+      rollNonce += 1;
       variantSeed += 1;
       const grammarOut = synthesizeDesignGrammar({
         prompt: promptText,
@@ -1702,15 +2324,15 @@ export async function boot(options = {}) {
       mounted?.updateCss(grammarOut.css, grammarOut.grammar.id);
       if (engineLabel) {
         const cfg = inference.getActiveConfig();
-        const isLive = cfg.provider === 'byok' || cfg.provider === 'proxy' || cfg.provider === 'huggingface';
+        const isLive = isLiveProvider(cfg) && !lastError;
         engineLabel.textContent = isLive
-          ? `Live AI (${cfg.modelId}) · ${grammarOut.grammar.label}`
-          : `${grammarOut.grammar.label} Grammar · seed ${variantSeed}`;
+          ? `LIVE AI (${cfg.modelId}) · ${grammarOut.grammar.label}`
+          : `OFFLINE PREVIEW · ${grammarOut.grammar.label} (seed ${variantSeed})`;
       }
       if (grammarOut.tagline) {
         setStatus(grammarOut.tagline);
       }
-      await rerunAllChunks(grammarOut.tagline || `Adapted with ${grammarOut.grammar.label}`);
+      await rerunAllChunks(grammarOut.tagline || `Adapted with ${grammarOut.grammar.label}`, { bypassCache: true });
     };
 
     if (promptForm && promptInput) {
@@ -1737,6 +2359,13 @@ export async function boot(options = {}) {
     }
   }
 
+  postCoverTelemetry({
+    status: modeState === 'ai-live' ? 'CONNECTING AI' : 'OFFLINE PREVIEW',
+    provider: inference.getActiveConfig().provider,
+    modelId: inference.getActiveConfig().modelId || 'offline-preview',
+    streaming: false,
+  });
+
   syncDiagnosticsAndHud();
   if (budgetResult.degraded) {
     setStatus(`Lite mode (${budgetResult.reasons.join(', ')})`);
@@ -1744,9 +2373,14 @@ export async function boot(options = {}) {
 
   return {
     mode,
+    modeState,
+    synthesisMode,
+    vibePrompt,
+    temperature,
     orchestrationMode: orchestrator.getMode(),
     activeModelId: inference.getActiveConfig().modelId,
     variantSeed,
+    rollNonce,
     archetype: activeVariant.id,
     cacheKey,
     budget: budgetResult,
@@ -1757,6 +2391,8 @@ export async function boot(options = {}) {
     orchestrator,
     hud,
     validationReport,
+    advisoryWarnings,
+    lastError,
     strippedCount,
   };
 }

@@ -2,8 +2,13 @@
   "engine": "local-deterministic",
   "activeModelId": "",
   "hfRepo": "",
+  "localServerUrl": "",
+  "proxyEndpoint": "",
+  "byokEndpoint": "",
+  "synthesisMode": "freeform",
   "fallbackMode": "deterministic",
   "fallbackChain": [
+    "local-server",
     "huggingface",
     "local-weights",
     "proxy",
@@ -12,7 +17,7 @@
     "static-fallback"
   ],
   "maxTokens": 1200,
-  "temperature": 0,
-  "streaming": false,
-  "description": "Zero-dependency offline deterministic compiler. Leave activeModelId and hfRepo empty so the runtime resolves custom overrides, then /dev/AIs/default.json, then local-deterministic."
+  "temperature": 0.7,
+  "streaming": true,
+  "description": "Zero-dependency offline-first config. Leave activeModelId, hfRepo, and endpoints empty so offline boot clearly reports OFFLINE PREVIEW unless the developer or visitor attaches a live AI model (local Ollama/LM Studio, Hugging Face WebGPU, proxy, or BYOK)."
 }

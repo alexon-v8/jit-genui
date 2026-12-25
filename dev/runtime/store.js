@@ -222,14 +222,29 @@ export async function computeContentHash({
   prompt = '',
   activeModelId = '',
   variantSeed = '',
+  rollNonce,
+  synthesisMode,
+  vibePrompt,
+  temperature,
+  provider,
+  modelId,
 } = {}) {
-  const payload = canonicalize({
+  const input = {
     activeModelId: String(activeModelId ?? ''),
     context: context ?? {},
     prompt: String(prompt ?? ''),
     rawSlice: String(rawSlice ?? ''),
     variantSeed: String(variantSeed ?? ''),
-  });
+  };
+
+  if (rollNonce !== undefined) input.rollNonce = String(rollNonce);
+  if (synthesisMode !== undefined) input.synthesisMode = String(synthesisMode);
+  if (vibePrompt !== undefined) input.vibePrompt = String(vibePrompt);
+  if (temperature !== undefined) input.temperature = temperature;
+  if (provider !== undefined) input.provider = String(provider);
+  if (modelId !== undefined) input.modelId = String(modelId);
+
+  const payload = canonicalize(input);
 
   const encoded = new TextEncoder().encode(JSON.stringify(payload));
   const subtle = globalThis.crypto?.subtle;

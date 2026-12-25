@@ -9,5 +9,7 @@
     "\\bon[a-z]+\\s*="
   ],
   "maxTextLength": 8000,
-  "allowedProtocols": ["https:", "mailto:", "relative"]
+  "allowedProtocols": ["https:", "mailto:", "relative"],
+  "allowLocalHttpInference": true,
+  "allowedLocalInferenceHosts": ["localhost", "127.0.0.1"]
 }
