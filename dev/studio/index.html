@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>JIT-genUI Studio — AI-Native Seed Workbench</title>
-  <link rel="stylesheet" href="./studio.css?v=5" />
+  <link rel="stylesheet" href="./studio.css?v=7" />
 </head>
 <body>
   <div id="studio-app">
@@ -76,6 +76,9 @@
         <button type="button" class="rail-btn" data-tab="agents" title="Agents &amp; Specs" aria-label="Agents &amp; Specs">
           <span aria-hidden="true">⌘</span>
         </button>
+        <button type="button" class="rail-btn" data-tab="vibe" title="Vibe Lab" aria-label="Vibe Lab">
+          <span aria-hidden="true">✦</span>
+        </button>
         <div class="rail-spacer"></div>
         <button type="button" class="rail-btn" id="studio-rail-audit" title="Security Audit" aria-label="Security Audit">
           <span aria-hidden="true">✓</span>
@@ -139,6 +142,16 @@
             >
               Agents &amp; Specs
             </button>
+            <button
+              type="button"
+              class="studio-tab-btn"
+              role="tab"
+              aria-selected="false"
+              aria-controls="tab-vibe"
+              data-tab="vibe"
+            >
+              Vibe Lab
+            </button>
           </nav>
         </div>
 
@@ -146,6 +159,7 @@
           <div id="tab-slots" class="studio-tab-panel active" role="tabpanel"></div>
           <div id="tab-models" class="studio-tab-panel" role="tabpanel" hidden></div>
           <div id="tab-agents" class="studio-tab-panel" role="tabpanel" hidden></div>
+          <div id="tab-vibe" class="studio-tab-panel" role="tabpanel" hidden></div>
         </div>
 
         <!-- Inline Antigravity Agent Prompt Bar -->
@@ -192,6 +206,38 @@
               sandbox="allow-scripts"
             ></iframe>
           </div>
+          <div class="compare-grid" id="studio-compare-grid" hidden>
+            <div class="compare-card">
+              <div class="compare-card-header">
+                <div class="compare-card-meta">
+                  <span class="compare-label">Roll A</span>
+                  <span id="studio-roll-a-telemetry" class="compare-telemetry">Idle</span>
+                </div>
+                <button id="studio-pin-a-top" type="button" class="btn btn-xs btn-soft">Pin A</button>
+              </div>
+              <iframe
+                id="studio-preview-frame-a"
+                class="compare-frame"
+                title="JIT-genUI Roll A Preview"
+                sandbox="allow-scripts"
+              ></iframe>
+            </div>
+            <div class="compare-card">
+              <div class="compare-card-header">
+                <div class="compare-card-meta">
+                  <span class="compare-label">Roll B</span>
+                  <span id="studio-roll-b-telemetry" class="compare-telemetry">Idle</span>
+                </div>
+                <button id="studio-pin-b-top" type="button" class="btn btn-xs btn-soft">Pin B</button>
+              </div>
+              <iframe
+                id="studio-preview-frame-b"
+                class="compare-frame"
+                title="JIT-genUI Roll B Preview"
+                sandbox="allow-scripts"
+              ></iframe>
+            </div>
+          </div>
         </div>
       </section>
     </main>
@@ -206,6 +252,6 @@
     </section>
   </div>
 
-  <script type="module" src="./studio.js?v=6"></script>
+  <script type="module" src="./studio.js?v=8"></script>
 </body>
 </html>

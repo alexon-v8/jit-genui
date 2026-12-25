@@ -30,6 +30,12 @@ const { createInferenceEngine, parseHuggingFaceRef } = await import(
 const { compileSlots, parseQueryConfig, evaluateBudget } = await import(
   pathToFileURL(path.join(ROOT_DIR, 'dev/runtime/morph.js')).href
 );
+const { parseSseStream } = await import(
+  pathToFileURL(path.join(ROOT_DIR, 'dev/runtime/streamer.js')).href
+);
+const { buildZip, crc32 } = await import(
+  pathToFileURL(path.join(ROOT_DIR, 'dev/studio/exporter.js')).href
+);
 
 function readJson(relPath) {
   return JSON.parse(fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8'));
@@ -173,6 +179,27 @@ await runCheck('security', 'Dynamic CSP nonce & vm sandbox smoke check', () => {
   assert(hash.length === 64, 'crypto SHA-256 check failed');
   const vmResult = vm.runInNewContext('1 + 1', {});
   assert(vmResult === 2, 'vm isolation check failed');
+});
+
+await runCheck('security', 'Freeform XSS stream sanitized while keeping safe style/HTML', () => {
+  const hostile = securitySuite.freeformXssStream;
+  const { html, stripped } = sanitizeHtml(hostile);
+  const cleanedCssOnly = sanitizeCss('a { background: url(https://evil.test/leak); color: #38bdf8; }');
+
+  // Every hostile vector must be neutralized
+  assert(!/<script\b/i.test(html), `Script tag survived sanitizeHtml: ${html}`);
+  assert(!/\bonerror\s*=/i.test(html), `onerror handler survived sanitizeHtml: ${html}`);
+  assert(!/javascript:/i.test(html), `javascript: link survived sanitizeHtml: ${html}`);
+  assert(!/https:\/\/evil\.test\/leak/i.test(html), `CSS url() leak survived sanitizeHtml: ${html}`);
+  assert(!/https:\/\/evil\.test\/leak/i.test(cleanedCssOnly), `CSS url() leak survived sanitizeCss: ${cleanedCssOnly}`);
+  assert(!/@import/i.test(html), `CSS @import survived sanitizeHtml: ${html}`);
+
+  // Safe <style> and HTML must be preserved
+  assert(html.includes('<style>') && html.includes('color: #e2e8f0'), 'Safe <style> rules were lost');
+  assert(html.includes('<h1>Safe Title</h1>'), 'Safe heading HTML was lost');
+  assert(html.includes('Clean freeform content preserved.'), 'Safe paragraph HTML was lost');
+  assert(cleanedCssOnly.includes('color: #38bdf8'), 'Safe CSS declaration was lost');
+  assert(stripped.length >= 3, `Expected multiple stripped records, got ${stripped.length}`);
 });
 
 // ---------------------------------------------------------------------------
@@ -330,6 +357,123 @@ await runCheck('resilience', 'Offline / no-WebGPU -> local-deterministic downgra
     fallbackHtml: '<p>fallback</p>',
   });
   assert(res.provider === 'local-deterministic' && res.html.includes('<h1>'), 'Did not downgrade to local-deterministic');
+});
+
+await runCheck('resilience', 'SSE parser: split data lines + ```html fence + preamble', async () => {
+  const sseCase = resilienceSuite.cases.find((c) => c.id === 'sse-chunked-fence-parser');
+  const encoder = new TextEncoder();
+  const fullPayload = [
+    `data: ${JSON.stringify({ choices: [{ delta: { content: sseCase.preamble } }] })}\n\n`,
+    `data: ${JSON.stringify({ choices: [{ delta: { content: sseCase.htmlBody.slice(0, 42) } }] })}\n\n`,
+    `data: ${JSON.stringify({ choices: [{ delta: { content: sseCase.htmlBody.slice(42) } }] })}\n\n`,
+    `data: ${JSON.stringify({ choices: [{ delta: { content: sseCase.epilogue } }] })}\n\n`,
+    'data: [DONE]\n\n',
+  ].join('');
+
+  // Deliberately split SSE data lines across arbitrary byte boundaries
+  const wireChunks = [];
+  for (let i = 0; i < fullPayload.length; i += 17) {
+    wireChunks.push(encoder.encode(fullPayload.slice(i, i + 17)));
+  }
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      for (const chunk of wireChunks) {
+        await new Promise((r) => setTimeout(r, 1));
+        controller.enqueue(chunk);
+      }
+      controller.close();
+    },
+  });
+
+  const response = new Response(stream, {
+    headers: { 'Content-Type': 'text/event-stream' },
+  });
+
+  let finalChunk = null;
+  let telemetryFinal = null;
+  for await (const chunk of parseSseStream(response, {
+    onTelemetry: (t) => {
+      if (t.done) telemetryFinal = t;
+    },
+  })) {
+    finalChunk = chunk;
+  }
+
+  assert(finalChunk !== null, 'parseSseStream yielded no chunks');
+  assert(finalChunk.cleaned === sseCase.htmlBody, `Unexpected cleaned HTML: ${finalChunk.cleaned}`);
+  assert(!finalChunk.cleaned.includes('<your data>'), 'Preamble leaked into cleaned HTML');
+  assert(!finalChunk.cleaned.includes('```'), 'Markdown fence leaked into cleaned HTML');
+  assert(finalChunk.tokens > 0, `Expected positive token count, got ${finalChunk.tokens}`);
+  assert(finalChunk.elapsedMs > 0, `Expected positive elapsedMs, got ${finalChunk.elapsedMs}`);
+  assert(telemetryFinal && telemetryFinal.tokens > 0 && telemetryFinal.elapsedMs > 0, 'Final telemetry metrics missing');
+});
+
+await runCheck('resilience', 'Validator: advisory warns without dropping vs strict enforces contract', () => {
+  const advCase = resilienceSuite.cases.find((c) => c.id === 'advisory-vs-strict-validator');
+  const creativeHtml = advCase.creativeHtml;
+  let advisoryRepairCalls = 0;
+
+  const advisoryResult = validateWithRepair(
+    'hero',
+    creativeHtml,
+    contractJson,
+    assetsJson,
+    () => {
+      advisoryRepairCalls++;
+      return '<section><h1>Repaired</h1><p>Replaced</p></section>';
+    },
+    '<section><h1>Fallback</h1><p>Dropped</p></section>',
+    { enforcement: 'advisory' }
+  );
+
+  assert(advisoryResult.enforcement === 'advisory', 'Expected advisory enforcement mode');
+  assert(advisoryResult.valid === true, 'Advisory mode should not fail validation');
+  assert(advisoryResult.fellBack === false, 'Advisory mode must not fall back');
+  assert(advisoryRepairCalls === 0, 'Advisory mode must not invoke repairFn');
+  assert(advisoryResult.html === creativeHtml, 'Advisory mode must preserve creative freeform HTML');
+  assert(advisoryResult.warnings.length > 0, 'Advisory mode should log contract warnings');
+
+  const strictCheck = validateChunk('hero', creativeHtml, contractJson, assetsJson, { enforcement: 'strict' });
+  assert(strictCheck.enforcement === 'strict', 'Expected strict enforcement mode');
+  assert(strictCheck.valid === false, 'Strict mode must reject HTML missing required hero selectors');
+  assert(strictCheck.issues.length > 0, 'Strict mode must report contract issues');
+});
+
+await runCheck('resilience', 'Exporter ZIP: signatures & CRC-32 match for local + central headers', () => {
+  const zipCase = resilienceSuite.cases.find((c) => c.id === 'exporter-zip-crc32');
+  const entryBytes = fs.readFileSync(path.join(ROOT_DIR, zipCase.entryPath));
+  const expectedCrc = crc32(entryBytes);
+  const zipBytes = buildZip([{ path: zipCase.entryPath, content: entryBytes }]);
+  const view = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
+
+  // Local file header signature (0x04034b50)
+  const localSig = view.getUint32(0, true);
+  assert(localSig === 0x04034b50, `Invalid local header signature: 0x${localSig.toString(16)}`);
+  const localCrc = view.getUint32(14, true);
+  const localCompSize = view.getUint32(18, true);
+  const localUncompSize = view.getUint32(22, true);
+  const localNameLen = view.getUint16(26, true);
+  const localExtraLen = view.getUint16(28, true);
+  assert(localCrc === expectedCrc, `Local header CRC mismatch: 0x${localCrc.toString(16)} !== 0x${expectedCrc.toString(16)}`);
+  assert(localCompSize === entryBytes.length && localUncompSize === entryBytes.length, 'Local header size mismatch');
+
+  // Central directory header signature (0x02014b50)
+  const centralOffset = 30 + localNameLen + localExtraLen + localCompSize;
+  const centralSig = view.getUint32(centralOffset, true);
+  assert(centralSig === 0x02014b50, `Invalid central header signature: 0x${centralSig.toString(16)}`);
+  const centralCrc = view.getUint32(centralOffset + 16, true);
+  const centralNameLen = view.getUint16(centralOffset + 28, true);
+  const centralExtraLen = view.getUint16(centralOffset + 30, true);
+  const centralCommentLen = view.getUint16(centralOffset + 32, true);
+  assert(centralCrc === expectedCrc, `Central header CRC mismatch: 0x${centralCrc.toString(16)} !== 0x${expectedCrc.toString(16)}`);
+
+  // End of Central Directory signature (0x06054b50)
+  const eocdOffset = centralOffset + 46 + centralNameLen + centralExtraLen + centralCommentLen;
+  const eocdSig = view.getUint32(eocdOffset, true);
+  assert(eocdSig === 0x06054b50, `Invalid EOCD signature: 0x${eocdSig.toString(16)}`);
+  assert(view.getUint16(eocdOffset + 10, true) === 1, 'Expected 1 entry in EOCD');
+  assert(view.getUint32(eocdOffset + 16, true) === centralOffset, 'EOCD central directory offset mismatch');
 });
 
 // ---------------------------------------------------------------------------

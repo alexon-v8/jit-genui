@@ -1,34 +1,34 @@
 # JIT-genUI
 
-Zero-build, local-first generative UI runtime — instant static cover, sandboxed CSP iframes, and deterministic offline compilation.
+AI-first, zero-build generative UI runtime — instant static cover, live `freeform` or `slot-strict` synthesis, and sandboxed CSP iframes.
 
-You are looking at a live JIT-genUI Seed Bundle. It paints an instant `<15 KB` cover in under 50 ms, then progressively compiles and mounts each slot (`hero`, `projects`, `deep-dive`, `footer`) inside isolated, contract-validated sandboxes.
+You are looking at a live JIT-genUI v2 Seed Bundle. It paints an instant `<15 KB` cover in under 50 ms, then progressively streams and mounts sandboxed HTML/CSS—deterministically offline by default, or connected in one click to HF WebGPU, Ollama / LM Studio, BYOK, or local disk weights.
 
 ## Selected Work
 
-### Beginner 4-File Mode
-Start with JIT-genUI's minimal 4-file bundle (`seed.manifest.json`, `provider.json`, `model.html`, `raw/content.md`). Edit Markdown and reload—zero `npm install`, zero bundler.
+### 1-Line Quickstart & Local Server
+Drop JIT-genUI's `./dev` folder into any project and run `node dev/serve.mjs` to start a zero-dependency Node.js (`>=20`) HTTP server with `Cache-Control: no-store`, proper MIME types, and path-traversal protection—zero `npm install`, zero bundler.
 
-### Power-User Multi-Agent Mode
-Scale up with `splitter.json` lazy chunking (`immediate`, `viewport`, `interaction`, `idle`), `contract.json` invariants, and `tools.json` reactive `data-tool` events.
+### Vibe Lab: Roll A vs. Roll B
+Open `/dev/studio/` to experiment inside the **Vibe Lab**. Compare two generated aesthetics side-by-side (**Roll A vs. Roll B**) in dual sandboxed iframes with live `tok/s` streaming telemetry.
 
-### Bring Your Own Model
-Run `local-deterministic` offline, or connect a Hugging Face repo (`?model=hf:owner/repo`), local weights (`webkitdirectory`), or `/dev/AIs/default.json`.
+### Pin as Fallback
+Found a roll you love? Click **Pin as Fallback** to wrap its sanitized HTML and inline CSS into a standalone, zero-JS `fallback.html` inside your workspace—ready for instant offline paints and resilient static hosting.
 
-### Visual Studio
-Inspect, edit, and preview Seed Bundles live in the browser at `/dev/studio/` with built-in persona and resilience testing.
+### Freeform vs. Slot-Strict Modes
+Choose **`freeform`** mode with advisory validation for full-page creative synthesis driven by the visitor vibe prompt bar, or switch to **`slot-strict`** mode to lock `hero`, `projects`, `deep-dive`, and `footer` against `contract.json` invariants.
 
 ## Architecture Note
 
-Why use JIT-genUI? Traditional web apps ship heavy JS bundles and block on remote APIs. JIT-genUI flips the loading order into three progressive layers:
+Why use JIT-genUI v2? Traditional web apps ship heavy JS bundles and block on remote APIs. JIT-genUI flips the loading order into three progressive layers:
 
 1. **Instant Cover (`cover.html`)**: Pure HTML and inline CSS under 15 KB that paints immediately in under 50 ms with zero scripts.
-2. **Deterministic Runtime (`dev/runtime/`)**: Vanilla ES2022 modules load the manifest, enforce hardware/save-data budgets, cache via SHA-256 in IndexedDB, and compile slots deterministically offline.
-3. **Sandboxed Stage (`sandbox.js`)**: Every slot is escaped, sanitized, validated against `contract.json`, and mounted in a `sandbox="allow-scripts"` iframe with a fresh per-mount CSP nonce.
+2. **AI-First Runtime (`dev/runtime/`)**: Vanilla ES2022 modules load the manifest, parse split-chunk SSE streams (`streamer.js`), enforce hardware/save-data budgets, cache via SHA-256 in IndexedDB, and support `freeform` or `slot-strict` synthesis.
+3. **Sandboxed Stage (`sandbox.js`)**: Every streamed response is sanitized (stripping scripts, event handlers, unsafe URLs, and CSS exfiltration vectors), validated in `advisory` or `strict` mode (`validator.js`), and mounted in a `sandbox="allow-scripts"` iframe with a fresh per-mount CSP nonce.
 
 ## Contact
 
-Explore the source, launch the Visual Studio, or run the 17-check pre-deployment suite (`node dev/tests/runner.mjs`).
+Launch the Visual Studio & Vibe Lab, spin up the local server with `node dev/serve.mjs`, or run the 21-check pre-deployment suite (`node dev/tests/runner.mjs`).
 
 - Live Demo: [alexon-v8.github.io/jit-genui](https://alexon-v8.github.io/jit-genui/)
 - Visual Studio: [alexon-v8.github.io/jit-genui/dev/studio](https://alexon-v8.github.io/jit-genui/dev/studio/)

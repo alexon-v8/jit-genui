@@ -1,3 +1,14 @@
+import { pingLocalServer } from '../runtime/inference.js';
+import { parseSseStream } from '../runtime/streamer.js';
+
+const LOCAL_SERVER_PRESETS = Object.freeze([
+  { label: 'Ollama', url: 'http://localhost:11434/v1/chat/completions' },
+  { label: 'LM Studio', url: 'http://localhost:1234/v1/chat/completions' },
+]);
+
+const LOCAL_CORS_HINT =
+  'Hint: Start Ollama with `OLLAMA_ORIGINS=* ollama serve`. If calling localhost from an https:// page (e.g. GitHub Pages), allow Private Network Access (PNA) / mixed-content localhost access in your browser.';
+
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -62,6 +73,8 @@ export function renderModelPicker(container, state, onChange) {
   const files = state?.files || {};
   const providerConfig = safeParseJson(files['provider.json'] ?? '{}', {});
   const currentRepo = providerConfig.model || providerConfig.hfRepo || 'Qwen/Qwen2.5-0.5B-Instruct';
+  const localServerUrl = providerConfig.localServerUrl || 'http://localhost:11434/v1/chat/completions';
+  const localServerModel = providerConfig.localServerModel || '';
   const localWeights = state?.localWeights || [];
   const byok = loadSessionByok();
   const estVram = estimateVramGb(currentRepo, localWeights);
@@ -99,6 +112,46 @@ export function renderModelPicker(container, state, onChange) {
           )
           .join('')}
       </div>
+    </div>
+
+    <div class="panel-card">
+      <div class="panel-card-title">
+        <span>Local Server (Ollama / LM Studio)</span>
+        <span class="badge badge-accent">OpenAI SSE</span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+        ${LOCAL_SERVER_PRESETS.map(
+          (preset) =>
+            `<button type="button" class="btn btn-xs btn-secondary mp-local-preset-btn" data-url="${escapeHtml(preset.url)}">${escapeHtml(preset.label)}</button>`
+        ).join('')}
+      </div>
+      <div class="form-grid">
+        <div class="form-field">
+          <label for="mp-local-url">Endpoint URL</label>
+          <input
+            id="mp-local-url"
+            type="text"
+            class="code-input"
+            placeholder="http://localhost:11434/v1/chat/completions"
+            value="${escapeHtml(localServerUrl)}"
+          />
+        </div>
+        <div class="form-field">
+          <label for="mp-local-model">Model Name</label>
+          <input
+            id="mp-local-model"
+            type="text"
+            class="code-input"
+            placeholder="e.g. qwen2.5-coder:7b or llama-3.2-3b-instruct"
+            value="${escapeHtml(localServerModel)}"
+          />
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;margin-top:10px;">
+        <button id="mp-test-stream" type="button" class="btn btn-primary">Test Live Stream</button>
+        <span style="font-size:11px;color:var(--text-secondary);">Persisted to <code>provider.json</code></span>
+      </div>
+      <pre id="mp-stream-out" class="code-input" style="margin:10px 0 0;min-height:54px;max-height:150px;overflow-y:auto;white-space:pre-wrap;word-break:break-word;font-size:11px;color:var(--text-secondary);">Ready. Click "Test Live Stream" to probe /v1/models and stream a live reply.</pre>
     </div>
 
     <div class="panel-card">
@@ -202,6 +255,110 @@ export function renderModelPicker(container, state, onChange) {
     state.byok = next;
     emit();
   };
+
+  const persistLocalServer = () => {
+    const nextUrl = String(container.querySelector('#mp-local-url')?.value || '').trim();
+    const nextModel = String(container.querySelector('#mp-local-model')?.value || '').trim();
+    providerConfig.localServerUrl = nextUrl;
+    providerConfig.localServerModel = nextModel;
+    files['provider.json'] = JSON.stringify(providerConfig, null, 2);
+    emit();
+    return { url: nextUrl, model: nextModel };
+  };
+
+  container.querySelectorAll('.mp-local-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const urlInput = container.querySelector('#mp-local-url');
+      if (urlInput) urlInput.value = btn.dataset.url || '';
+      const { url } = persistLocalServer();
+      const out = container.querySelector('#mp-stream-out');
+      if (out) out.textContent = `Preset selected: ${url}`;
+    });
+  });
+
+  container.querySelector('#mp-local-url')?.addEventListener('input', persistLocalServer);
+  container.querySelector('#mp-local-model')?.addEventListener('input', persistLocalServer);
+
+  container.querySelector('#mp-test-stream')?.addEventListener('click', async () => {
+    const out = container.querySelector('#mp-stream-out');
+    const btn = container.querySelector('#mp-test-stream');
+    const { url, model: configuredModel } = persistLocalServer();
+    if (!url) {
+      if (out) out.textContent = 'Enter a local server endpoint URL first.';
+      return;
+    }
+
+    if (btn) btn.disabled = true;
+    if (out) out.textContent = `Probing ${url} via /v1/models…`;
+
+    try {
+      const probe = await pingLocalServer(url);
+      if (!probe.ok) {
+        if (out) {
+          out.textContent = `Connection failed: ${probe.error}\n${probe.corsFix || LOCAL_CORS_HINT}`;
+        }
+        return;
+      }
+
+      const activeModel = configuredModel || probe.models[0] || '';
+      if (!configuredModel && activeModel) {
+        const modelInput = container.querySelector('#mp-local-model');
+        if (modelInput) modelInput.value = activeModel;
+        providerConfig.localServerModel = activeModel;
+        files['provider.json'] = JSON.stringify(providerConfig, null, 2);
+        emit();
+      }
+
+      if (!activeModel) {
+        if (out) {
+          out.textContent = `Server reachable (${probe.modelsUrl}), but no models reported. Enter a Model Name and try again.`;
+        }
+        return;
+      }
+
+      if (out) {
+        out.textContent = `Connected! Model: ${activeModel}\nStreaming test reply…\n\n`;
+      }
+
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: activeModel,
+          stream: true,
+          max_tokens: 48,
+          messages: [{ role: 'user', content: 'Reply with a concise 1-sentence greeting.' }],
+        }),
+      });
+
+      if (!response.ok) {
+        if (out) {
+          out.textContent = `HTTP ${response.status} from ${url}\n${LOCAL_CORS_HINT}`;
+        }
+        return;
+      }
+
+      let streamedText = '';
+      let lastStats = { tokens: 0, tokensPerSec: 0 };
+      for await (const chunk of parseSseStream(response)) {
+        streamedText += chunk.delta || '';
+        lastStats = { tokens: chunk.tokens, tokensPerSec: chunk.tokensPerSec };
+        if (out) {
+          out.textContent = `Connected (${activeModel}) · ${lastStats.tokens} tok · ${lastStats.tokensPerSec} tok/s\n\n${streamedText}`;
+        }
+      }
+
+      if (!streamedText && out) {
+        out.textContent = `Connected (${activeModel}), stream ended with empty output.`;
+      }
+    } catch (err) {
+      if (out) {
+        out.textContent = `Stream error: ${err?.message || 'Network/CORS failure'}\n${LOCAL_CORS_HINT}`;
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
 
   container.querySelector('#mp-byok-provider')?.addEventListener('change', updateByok);
   container.querySelector('#mp-byok-key')?.addEventListener('input', updateByok);

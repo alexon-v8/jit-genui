@@ -1,11 +1,17 @@
-import { renderSlotDesigner } from './slot-designer.js?v=5';
-import { renderModelPicker } from './model-picker.js?v=5';
-import { renderAgentGraph } from './agent-graph.js?v=5';
-import { runInBrowserAudit, renderTestConsole } from './test-console.js?v=5';
-import { buildZip, downloadZip } from './exporter.js?v=5';
-import { mountSandboxed, sanitizeHtml, sanitizeCss } from '../runtime/sandbox.js?v=5';
-import { compileSlots, parseQueryConfig } from '../runtime/morph.js?v=5';
-import { createInferenceEngine, synthesizeDesignGrammar } from '../runtime/inference.js?v=5';
+import { renderSlotDesigner } from './slot-designer.js?v=7';
+import { renderModelPicker } from './model-picker.js?v=7';
+import { renderAgentGraph } from './agent-graph.js?v=7';
+import { renderVibeLab } from './vibe-lab.js?v=7';
+import { runInBrowserAudit, renderTestConsole } from './test-console.js?v=7';
+import { buildZip, downloadZip, REQUIRED_RUNTIME_FILES } from './exporter.js?v=7';
+import { mountSandboxed, sanitizeHtml, sanitizeCss } from '../runtime/sandbox.js?v=7';
+import { compileSlots, parseQueryConfig } from '../runtime/morph.js?v=7';
+import { createInferenceEngine, synthesizeDesignGrammar } from '../runtime/inference.js?v=7';
+
+function safeHtmlString(raw) {
+  const res = sanitizeHtml(String(raw ?? ''));
+  return typeof res === 'string' ? res : res?.html || '';
+}
 
 const TEMPLATE_FILES = [
   'seed.manifest.json',
@@ -27,15 +33,21 @@ const TEMPLATE_FILES = [
   'raw/assets.json',
 ];
 
-const RUNTIME_FILES = [
-  'hud.js',
-  'inference.js',
-  'morph.js',
-  'orchestrator.js',
-  'sandbox.js',
-  'splitter.js',
-  'store.js',
-  'validator.js',
+const RUNTIME_FILES = Array.from(
+  new Set([
+    ...REQUIRED_RUNTIME_FILES,
+    'streamer.js',
+  ])
+);
+
+const DEFAULT_FALLBACK_CHAIN = [
+  'local-server',
+  'huggingface',
+  'local-weights',
+  'proxy',
+  'byok',
+  'local-deterministic',
+  'static-fallback',
 ];
 
 const workspaceState = {
@@ -56,6 +68,18 @@ const workspaceState = {
     mode: 'single',
     unloadBeforeNext: true,
     steps: [],
+  },
+  vibeLab: {
+    synthesisMode: 'freeform',
+    vibePrompt: 'Modern dark obsidian developer landing page',
+    systemPrompt:
+      'Design an expressive, clean, accessible static HTML+CSS page grounded in the provided seed data. No <script>, no inline on* handlers, no external url().',
+    temperature: 0.7,
+    compareMode: false,
+    feedback: '',
+    lastRoll: { tokens: 0, tokPerSec: 0, label: 'Ready', html: '', css: '' },
+    rollA: { tokens: 0, tokPerSec: 0, label: 'Idle', html: '', css: '' },
+    rollB: { tokens: 0, tokPerSec: 0, label: 'Idle', html: '', css: '' },
   },
 };
 
@@ -246,7 +270,7 @@ function applyPersonaModifiers(html, css) {
   const persona = workspaceState.persona;
   if (persona === 'hostile-xss') {
     return {
-      html: sanitizeHtml(`${html}<script>window.__xss=true</script><img src="javascript:alert(1)">`),
+      html: safeHtmlString(`${html}<script>window.__xss=true</script><img src="javascript:alert(1)">`),
       css: sanitizeCss(css),
       label: 'Hostile XSS (Sanitized)',
     };
@@ -341,10 +365,336 @@ function replayCover() {
   }, 900);
 }
 
+let vibeRollCounter = 0;
+
+function ensureVibeLabState() {
+  if (!workspaceState.vibeLab) {
+    workspaceState.vibeLab = {
+      synthesisMode: 'freeform',
+      vibePrompt: 'Modern dark obsidian developer landing page',
+      systemPrompt:
+        'Design an expressive, clean, accessible static HTML+CSS page grounded in the provided seed data. No <script>, no inline on* handlers, no external url().',
+      temperature: 0.7,
+      compareMode: false,
+      feedback: '',
+      lastRoll: { tokens: 0, tokPerSec: 0, label: 'Ready', html: '', css: '' },
+      rollA: { tokens: 0, tokPerSec: 0, label: 'Idle', html: '', css: '' },
+      rollB: { tokens: 0, tokPerSec: 0, label: 'Idle', html: '', css: '' },
+    };
+  }
+  return workspaceState.vibeLab;
+}
+
+function compileCurrentHtml() {
+  const modelHtml = workspaceState.files['model.html'] || '';
+  const contentMd = workspaceState.files['raw/content.md'] || '';
+  const data = safeJsonParse(workspaceState.files['raw/data.json'], {});
+  const assets = safeJsonParse(workspaceState.files['raw/assets.json'], null);
+  const splitter = safeJsonParse(workspaceState.files['splitter.json'], {});
+  const contract = safeJsonParse(workspaceState.files['contract.json'], {});
+
+  let compiledHtml = modelHtml;
+  let slotCount = 0;
+  try {
+    const compiled = compileSlots({
+      modelHtml,
+      contentMd,
+      data,
+      assets,
+      splitter,
+      contract,
+    });
+    if (compiled && compiled.html) {
+      compiledHtml = compiled.html;
+    }
+    slotCount = Object.keys(compiled?.slots || {}).length;
+  } catch {
+    compiledHtml = workspaceState.files['fallback.html'] || modelHtml;
+  }
+  return { compiledHtml, slotCount };
+}
+
+function getLiveProviderConfig() {
+  const provider = safeJsonParse(workspaceState.files['provider.json'], {});
+  let hasApiKey = false;
+  try {
+    hasApiKey = Boolean(typeof sessionStorage !== 'undefined' && sessionStorage.getItem('jit_genui_api_key'));
+  } catch {
+    hasApiKey = false;
+  }
+  const hasLive = Boolean(
+    provider.localServerUrl ||
+      provider.proxyEndpoint ||
+      (provider.byokEndpoint && hasApiKey) ||
+      provider.hfRepo ||
+      workspaceState.modelConfig?.repoId
+  );
+  return { provider, hasLive };
+}
+
+function estimateTokenCount(text) {
+  const raw = String(text || '');
+  return Math.max(1, Math.round(raw.length / 4));
+}
+
+function updateRollTelemetryEl(el, text) {
+  if (el) el.textContent = text;
+}
+
+function refreshVibeTabIfActive() {
+  if (workspaceState.activeTab === 'vibe') {
+    const vibePanel = document.getElementById('tab-vibe');
+    if (vibePanel) {
+      renderVibeLab(vibePanel, workspaceState, getVibeLabCallbacks());
+    }
+  }
+}
+
+function animateOfflineTokenStream({ targetEl, totalTokens, label, onDone }) {
+  const start = performance.now();
+  const steps = 6;
+  let step = 0;
+
+  const tick = () => {
+    step += 1;
+    const elapsedMs = Math.max(16, performance.now() - start);
+    const currentTokens = Math.min(totalTokens, Math.round((totalTokens * step) / steps));
+    const tokPerSec = Math.round((currentTokens / elapsedMs) * 1000);
+    updateRollTelemetryEl(targetEl, `${label} · ${currentTokens} tok · ${tokPerSec} tok/s`);
+    if (step < steps) {
+      setTimeout(tick, 45);
+    } else if (typeof onDone === 'function') {
+      onDone({ tokens: totalTokens, tokPerSec });
+    }
+  };
+  tick();
+}
+
+async function runVibeRoll(target = 'single') {
+  const vibe = ensureVibeLabState();
+  const key = target === 'A' ? 'rollA' : target === 'B' ? 'rollB' : 'lastRoll';
+  const iframeId =
+    target === 'A'
+      ? 'studio-preview-frame-a'
+      : target === 'B'
+        ? 'studio-preview-frame-b'
+        : 'studio-preview-frame';
+  const telemetryId =
+    target === 'A'
+      ? 'studio-roll-a-telemetry'
+      : target === 'B'
+        ? 'studio-roll-b-telemetry'
+        : 'studio-preview-telemetry';
+
+  const iframe = document.getElementById(iframeId);
+  const telemetryEl = document.getElementById(telemetryId);
+  if (!iframe) return;
+
+  vibeRollCounter += 1;
+  const seed = vibeRollCounter * 17 + (target === 'B' ? 101 : target === 'A' ? 3 : 0);
+  const prompt = (vibe.vibePrompt || 'Modern dark obsidian developer landing page').trim();
+  const temperature = Number(vibe.temperature ?? 0.7);
+  const tokensCss = workspaceState.files['tokens.css'] || '';
+  const { compiledHtml } = compileCurrentHtml();
+  const { provider, hasLive } = getLiveProviderConfig();
+
+  if (hasLive) {
+    const start = performance.now();
+    updateRollTelemetryEl(telemetryEl, `Streaming · ${prompt.slice(0, 18)}...`);
+    try {
+      const engine = createInferenceEngine({
+        provider: {
+          ...provider,
+          synthesisMode: vibe.synthesisMode || 'freeform',
+          temperature,
+          streaming: true,
+        },
+        data: safeJsonParse(workspaceState.files['raw/data.json'], {}),
+      });
+      if (typeof engine?.generateFreeform === 'function') {
+        const res = await engine.generateFreeform({
+          contentMd: workspaceState.files['raw/content.md'] || '',
+          data: safeJsonParse(workspaceState.files['raw/data.json'], {}),
+          assets: safeJsonParse(workspaceState.files['raw/assets.json'], null),
+          modelHtml: workspaceState.files['model.html'] || '',
+          vibePrompt: prompt,
+          temperature,
+          onToken: (chunk) => {
+            const elapsedMs = Math.max(16, performance.now() - start);
+            const tok = estimateTokenCount(typeof chunk === 'string' ? chunk : chunk?.raw || chunk?.cleaned || '');
+            const tps = Math.round((tok / elapsedMs) * 1000);
+            updateRollTelemetryEl(telemetryEl, `LIVE · ${tok} tok · ${tps} tok/s`);
+          },
+        });
+        if (res?.ok && res.html) {
+          const cleanHtml = safeHtmlString(res.html);
+          const cleanCss = sanitizeCss(tokensCss);
+          const label = `LIVE · ${res.modelId || res.provider || 'AI'}`;
+          mountSandboxed(iframe, cleanHtml, {
+            css: cleanCss,
+            title: `${workspaceState.projectName || 'JIT-genUI'} (${target})`,
+          });
+          vibe[key] = {
+            tokens: res.tokens || estimateTokenCount(cleanHtml),
+            tokPerSec: res.tokensPerSec || 0,
+            label,
+            html: cleanHtml,
+            css: cleanCss,
+          };
+          updateRollTelemetryEl(
+            telemetryEl,
+            `${label} · ${vibe[key].tokens} tok · ${vibe[key].tokPerSec} tok/s`
+          );
+          refreshVibeTabIfActive();
+          return;
+        }
+      }
+    } catch {
+      // Fall through cleanly to offline design grammar roll below
+    }
+  }
+
+  const out = synthesizeDesignGrammar({ prompt, seed });
+  const cleanHtml = safeHtmlString(compiledHtml);
+  const cleanCss = sanitizeCss(`${tokensCss}\n${out.css}`);
+  const label = out.grammar?.label || 'Obsidian';
+  const totalTokens = estimateTokenCount(`${cleanHtml}\n${out.css}`);
+
+  if (target === 'single') {
+    workspaceState.variantCss = out.css;
+    workspaceState.activeGrammarId = out.grammar?.id || 'obsidian';
+    workspaceState.activeGrammarLabel = label;
+  }
+
+  mountSandboxed(iframe, cleanHtml, {
+    css: cleanCss,
+    variantCss: out.css,
+    archetype: out.grammar?.id || 'obsidian',
+    title: `${workspaceState.projectName || 'JIT-genUI'} (${target})`,
+  });
+
+  vibe[key] = {
+    tokens: totalTokens,
+    tokPerSec: 0,
+    label,
+    html: cleanHtml,
+    css: cleanCss,
+  };
+
+  animateOfflineTokenStream({
+    targetEl: telemetryEl,
+    totalTokens,
+    label,
+    onDone: ({ tokens, tokPerSec }) => {
+      vibe[key] = {
+        ...vibe[key],
+        tokens,
+        tokPerSec,
+      };
+      refreshVibeTabIfActive();
+    },
+  });
+}
+
+function toggleCompareMode(enabled) {
+  const vibe = ensureVibeLabState();
+  const next = Boolean(enabled);
+  vibe.compareMode = next;
+
+  const singleShell = document.getElementById('studio-preview-shell');
+  const compareGrid = document.getElementById('studio-compare-grid');
+  if (singleShell) singleShell.hidden = next;
+  if (compareGrid) compareGrid.hidden = !next;
+
+  if (next) {
+    runVibeRoll('A');
+    runVibeRoll('B');
+  } else {
+    renderPreview();
+  }
+  refreshVibeTabIfActive();
+}
+
+function buildStandaloneFallbackHtml({ html, css, title }) {
+  const safeHtml = safeHtmlString(html);
+  const safeCss = sanitizeCss(css).replace(/<\/style/gi, '<\\/style');
+  const safeTitle = String(title || 'JIT-genUI Static Fallback')
+    .replace(/[<>]/g, '')
+    .trim();
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${safeTitle}</title>
+  <style>
+${safeCss}
+  </style>
+</head>
+<body>
+${safeHtml}
+</body>
+</html>
+`;
+}
+
+function pinFallback(source = 'single') {
+  const vibe = ensureVibeLabState();
+  const roll =
+    source === 'A'
+      ? vibe.rollA
+      : source === 'B'
+        ? vibe.rollB
+        : vibe.lastRoll;
+
+  const { compiledHtml } = compileCurrentHtml();
+  const rawHtml = roll?.html || compiledHtml;
+  const rawCss = roll?.css || `${workspaceState.files['tokens.css'] || ''}\n${workspaceState.variantCss || ''}`;
+  const doc = buildStandaloneFallbackHtml({
+    html: rawHtml,
+    css: rawCss,
+    title: `${workspaceState.projectName || 'JIT-genUI'} — Fallback`,
+  });
+
+  workspaceState.files['fallback.html'] = doc;
+  const label = roll?.label || 'Current Preview';
+  const sourceLabel = source === 'A' ? 'Roll A' : source === 'B' ? 'Roll B' : 'Winner';
+  vibe.feedback = `Pinned ${sourceLabel} (${label}) to fallback.html (${doc.length} bytes, static & script-free).`;
+
+  renderFileTree();
+  const telemetry = document.getElementById('studio-preview-telemetry');
+  if (telemetry) {
+    telemetry.textContent = `Pinned ${sourceLabel} -> fallback.html`;
+  }
+  refreshVibeTabIfActive();
+}
+
+function getVibeLabCallbacks() {
+  return {
+    onChange: () => {
+      renderFileTree();
+      renderChunkList();
+      if (!workspaceState.vibeLab?.compareMode) {
+        renderPreview();
+      }
+    },
+    onRoll: (target = 'single') => {
+      runVibeRoll(target);
+    },
+    onToggleCompare: (enabled) => {
+      toggleCompareMode(enabled);
+    },
+    onPinFallback: (source = 'single') => {
+      pinFallback(source);
+    },
+  };
+}
+
 function renderActiveTab() {
   const slotsPanel = document.getElementById('tab-slots');
   const modelsPanel = document.getElementById('tab-models');
   const agentsPanel = document.getElementById('tab-agents');
+  const vibePanel = document.getElementById('tab-vibe');
 
   const onChange = () => {
     renderFileTree();
@@ -358,6 +708,9 @@ function renderActiveTab() {
     renderModelPicker(modelsPanel, workspaceState, onChange);
   } else if (workspaceState.activeTab === 'agents' && agentsPanel) {
     renderAgentGraph(agentsPanel, workspaceState, onChange);
+  } else if (workspaceState.activeTab === 'vibe' && vibePanel) {
+    ensureVibeLabState();
+    renderVibeLab(vibePanel, workspaceState, getVibeLabCallbacks());
   }
 }
 
@@ -376,6 +729,7 @@ function switchTab(tabName) {
     slots: document.getElementById('tab-slots'),
     models: document.getElementById('tab-models'),
     agents: document.getElementById('tab-agents'),
+    vibe: document.getElementById('tab-vibe'),
   };
   Object.entries(panels).forEach(([key, el]) => {
     if (el) {
@@ -399,6 +753,38 @@ function runAuditAndOpenDrawer() {
   }
 }
 
+function buildExportProviderJson() {
+  const existing = safeJsonParse(workspaceState.files['provider.json'], {});
+  const vibe = ensureVibeLabState();
+  const merged = {
+    engine: existing.engine || 'local-deterministic',
+    activeModelId: existing.activeModelId || '',
+    hfRepo: existing.hfRepo || '',
+    localServerUrl: existing.localServerUrl || '',
+    proxyEndpoint: existing.proxyEndpoint || '',
+    byokEndpoint: existing.byokEndpoint || '',
+    synthesisMode: vibe.synthesisMode || existing.synthesisMode || 'freeform',
+    fallbackMode: existing.fallbackMode || 'deterministic',
+    fallbackChain: Array.isArray(existing.fallbackChain) && existing.fallbackChain.length > 0
+      ? existing.fallbackChain
+      : DEFAULT_FALLBACK_CHAIN,
+    maxTokens: existing.maxTokens ?? 1200,
+    temperature: Number(vibe.temperature ?? existing.temperature ?? 0.7),
+    streaming: existing.streaming !== false,
+    ...existing,
+  };
+  // Ensure v2 Vibe Lab fields always reflect latest Studio state
+  merged.synthesisMode = vibe.synthesisMode || merged.synthesisMode || 'freeform';
+  merged.temperature = Number(vibe.temperature ?? merged.temperature ?? 0.7);
+  merged.streaming = merged.streaming !== false;
+  merged.localServerUrl = existing.localServerUrl ?? '';
+  merged.fallbackChain =
+    Array.isArray(existing.fallbackChain) && existing.fallbackChain.length > 0
+      ? existing.fallbackChain
+      : DEFAULT_FALLBACK_CHAIN;
+  return JSON.stringify(merged, null, 2);
+}
+
 async function exportProjectZip() {
   const files = [];
 
@@ -408,12 +794,22 @@ async function exportProjectZip() {
     files.push({ path: 'index.html', content: rootIndex });
   }
 
-  // Bundle all in-memory seed files under seed/
+  // Bundle all in-memory seed files under seed/, ensuring v2 provider.json
+  const providerContent = buildExportProviderJson();
+  let wroteProvider = false;
   for (const [relPath, content] of Object.entries(workspaceState.files)) {
-    files.push({ path: `seed/${relPath}`, content });
+    if (relPath === 'provider.json') {
+      files.push({ path: 'seed/provider.json', content: providerContent });
+      wroteProvider = true;
+    } else {
+      files.push({ path: `seed/${relPath}`, content });
+    }
+  }
+  if (!wroteProvider) {
+    files.push({ path: 'seed/provider.json', content: providerContent });
   }
 
-  // Bundle dev/runtime/*
+  // Bundle dev/runtime/* (including streamer.js via REQUIRED_RUNTIME_FILES)
   await Promise.all(
     RUNTIME_FILES.map(async (file) => {
       const content = await fetchTextIfExists(`../runtime/${file}`);
@@ -519,6 +915,16 @@ function wireEvents() {
     });
   });
 
+  // Compare preview top Pin buttons
+  const pinATopBtn = document.getElementById('studio-pin-a-top');
+  if (pinATopBtn) {
+    pinATopBtn.addEventListener('click', () => pinFallback('A'));
+  }
+  const pinBTopBtn = document.getElementById('studio-pin-b-top');
+  if (pinBTopBtn) {
+    pinBTopBtn.addEventListener('click', () => pinFallback('B'));
+  }
+
   // Inline Antigravity Agent Prompt dock (generative design grammar + Undo)
   const agentForm = document.getElementById('studio-agent-form');
   const agentInput = document.getElementById('studio-agent-input');
@@ -571,4 +977,14 @@ if (typeof document !== 'undefined') {
   });
 }
 
-export { workspaceState, loadTemplate, renderPreview, exportProjectZip, buildZip, createInferenceEngine };
+export {
+  workspaceState,
+  loadTemplate,
+  renderPreview,
+  runVibeRoll,
+  toggleCompareMode,
+  pinFallback,
+  exportProjectZip,
+  buildZip,
+  createInferenceEngine,
+};

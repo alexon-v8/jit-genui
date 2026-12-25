@@ -4,6 +4,21 @@
  * central directory headers (0x02014b50), and EOCD record (0x06054b50).
  */
 
+/**
+ * Canonical list of runtime ES modules required when exporting a standalone site ZIP.
+ */
+export const REQUIRED_RUNTIME_FILES = Object.freeze([
+  'hud.js',
+  'inference.js',
+  'morph.js',
+  'orchestrator.js',
+  'sandbox.js',
+  'splitter.js',
+  'store.js',
+  'streamer.js',
+  'validator.js',
+]);
+
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let i = 0; i < 256; i++) {

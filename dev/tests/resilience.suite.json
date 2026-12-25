@@ -16,6 +16,23 @@
       "id": "offline-no-webgpu-deterministic",
       "label": "Offline / no-WebGPU -> local-deterministic downgrade",
       "hfRef": "example-org/offline-model"
+    },
+    {
+      "id": "sse-chunked-fence-parser",
+      "label": "SSE parser: split data lines + ```html fence + preamble",
+      "preamble": "Here is <your data> rendered in HTML:\n```html\n",
+      "htmlBody": "<style>.card{padding:16px;color:#fff}</style><section class=\"card\"><h1>Streamed UI</h1><p>Chunked SSE works.</p></section>",
+      "epilogue": "\n```"
+    },
+    {
+      "id": "advisory-vs-strict-validator",
+      "label": "Validator: advisory warns without dropping vs strict enforces contract",
+      "creativeHtml": "<section class=\"vibe-canvas\"><div class=\"art\">Creative freeform composition</div></section>"
+    },
+    {
+      "id": "exporter-zip-crc32",
+      "label": "Exporter ZIP: signatures & CRC-32 match for local + central headers",
+      "entryPath": "dev/runtime/streamer.js"
     }
   ]
 }

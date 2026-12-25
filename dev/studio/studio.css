@@ -634,8 +634,192 @@ html, body {
   display: block;
 }
 
+/* --------------------------------------------------------------------------
+ * Side-by-Side Dual Compare Preview Grid (Roll A vs Roll B)
+ * -------------------------------------------------------------------------- */
+.compare-grid[hidden] { display: none !important; }
+
+.compare-grid {
+  width: 100%;
+  height: 100%;
+  min-height: 400px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+
+.compare-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  background: #0a0c10;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+.compare-card-header {
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px;
+  background: rgba(17, 20, 27, 0.85);
+  border-bottom: 1px solid var(--border);
+}
+
+.compare-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.compare-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.compare-telemetry {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.compare-frame {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  border: 0;
+  display: block;
+  background: #0a0c10;
+}
+
+/* --------------------------------------------------------------------------
+ * Vibe Lab Controls (Cards, Mood Chips, Sliders, Telemetry)
+ * -------------------------------------------------------------------------- */
+.vl-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vl-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vl-row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vl-chip {
+  appearance: none;
+  cursor: pointer;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--border);
+  transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
+}
+
+.vl-chip:hover {
+  color: var(--ink);
+  background: rgba(110, 168, 254, 0.12);
+  border-color: rgba(110, 168, 254, 0.35);
+}
+
+.vl-chip.is-active {
+  color: #cfe2ff;
+  background: rgba(110, 168, 254, 0.18);
+  border-color: rgba(110, 168, 254, 0.45);
+}
+
+.vl-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vl-slider-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.vl-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(155, 135, 245, 0.14);
+  border: 1px solid rgba(155, 135, 245, 0.32);
+  color: #e4ddff;
+  white-space: nowrap;
+}
+
+.vl-compare-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.vl-roll-card {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vl-feedback {
+  font-size: 11.5px;
+  color: var(--success);
+  min-height: 16px;
+}
+
 @media (max-width: 1080px) {
   #studio-sidebar { display: none; }
+  .compare-grid { grid-template-columns: 1fr; }
+  .vl-compare-cards { grid-template-columns: 1fr; }
 }
 @media (max-width: 780px) {
   #studio-workspace { flex-direction: column; overflow-y: auto; }

@@ -1,85 +1,85 @@
 {
   "profile": {
     "name": "JIT-genUI",
-    "role": "Zero-Build, Local-First Generative UI Runtime",
-    "location": "Browser-Native · ES2022",
-    "tagline": "Instant <15KB static cover, sandboxed CSP iframes, and progressive 4-file to multi-agent authoring.",
-    "bio": "You are viewing a live JIT-genUI Seed Bundle. It paints an instant static cover in under 50 ms, then compiles and mounts contract-validated slots offline by default—with optional Hugging Face or local WebGPU weights.",
+    "role": "AI-First, Zero-Build Generative UI Runtime",
+    "location": "Browser-Native · ES2022 · v2",
+    "tagline": "Instant <15KB static cover, freeform or slot-strict AI synthesis, and Vibe Lab side-by-side rolls.",
+    "bio": "You are viewing a live JIT-genUI v2 Seed Bundle. It paints an instant static cover in under 50 ms, then streams sanitized HTML/CSS offline by default—or connects in one click to HF WebGPU, Ollama / LM Studio, BYOK, or local disk weights.",
     "email": "hello@jit-genui.dev",
     "availability": "MIT Licensed · Zero Dependencies"
   },
   "projects": [
     {
-      "id": "beginner-4-file",
-      "title": "Beginner 4-File Mode",
-      "summary": "Start with seed.manifest.json, provider.json, model.html, and raw/content.md. Edit Markdown and reload with zero build step.",
-      "tags": ["quickstart", "zero-build", "4-files"],
+      "id": "v2-quickstart-server",
+      "title": "1-Line Quickstart & dev/serve.mjs",
+      "summary": "Download ./dev and launch node dev/serve.mjs for a zero-dependency local HTTP server with live no-store reload, proper MIME types, and path-traversal protection.",
+      "tags": ["quickstart", "zero-build", "serve"],
       "year": 2026,
       "status": "ready",
       "link": "https://alexon-v8.github.io/jit-genui/",
       "highlights": [
-        "Only 4 files required to ship a live site",
-        "4 data-morph-slot anchors (hero, projects, deep-dive, footer)",
-        "Deterministic offline compiler out of the box"
+        "Only Node.js (>=20) built-in modules required",
+        "Serves / and /dev/studio/ on 127.0.0.1:4173",
+        "Works with Beginner 4-File and Power-User Multi-Agent modes"
       ]
     },
     {
-      "id": "power-multi-agent",
-      "title": "Power-User Multi-Agent Mode",
-      "summary": "Scale to lazy chunk splitting (immediate, viewport, interaction, idle), strict contract.json invariants, and reactive data-tool events.",
-      "tags": ["splitter", "contracts", "multi-agent"],
+      "id": "vibe-lab-compare",
+      "title": "Vibe Lab: Roll A vs. Roll B",
+      "summary": "Prompt aesthetics live in /dev/studio/ and compare Roll A vs. Roll B side-by-side inside dual sandboxed iframes with tok/s streaming telemetry.",
+      "tags": ["vibe-lab", "compare", "studio"],
       "year": 2026,
       "status": "active",
       "link": "https://alexon-v8.github.io/jit-genui/dev/studio/",
       "highlights": [
-        "Per-slot byte, node, and selector contracts",
-        "Declarative data-tool postMessage bridge",
-        "SHA-256 content-addressed IndexedDB cache"
+        "Live visitor vibe prompt bar + temperature control",
+        "Dual sandbox=\"allow-scripts\" comparison preview",
+        "Real-time token count and elapsed ms metrics"
       ]
     },
     {
-      "id": "byo-model",
-      "title": "Bring Your Own Model",
-      "summary": "Use local-deterministic offline, or plug in a Hugging Face repo (?model=hf:owner/repo), local weights (webkitdirectory), or /dev/AIs/default.json.",
-      "tags": ["huggingface", "local-weights", "webgpu"],
-      "year": 2026,
-      "status": "shipped",
-      "link": "https://github.com/alexon-v8/jit-genui",
-      "highlights": [
-        "Runtime HUD model & fallback chain switcher",
-        "Zero hardcoded API keys or backend proxies",
-        "Graceful fallback to static-fallback.html"
-      ]
-    },
-    {
-      "id": "visual-studio",
-      "title": "Visual Studio & CI/CD",
-      "summary": "Author Seed Bundles visually in /dev/studio/ and validate security, contracts, personas, and resilience with node dev/tests/runner.mjs.",
-      "tags": ["studio", "security", "ci-cd"],
+      "id": "pin-as-fallback",
+      "title": "Pin as Fallback",
+      "summary": "Promote any winning Vibe Lab roll into a standalone zero-JS static fallback.html with inline sanitized CSS and zero external URLs.",
+      "tags": ["fallback", "resilience", "static"],
       "year": 2026,
       "status": "shipped",
       "link": "https://alexon-v8.github.io/jit-genui/dev/studio/",
       "highlights": [
-        "17 automated pre-deployment checks",
-        "Per-mount CSP nonce & XSS sanitization",
-        "Automated GitHub Pages deployment"
+        "Writes sanitized fallback.html directly into workspace",
+        "Bundled automatically in Studio Export ZIP",
+        "Protects instant paint when AI endpoints are offline"
+      ]
+    },
+    {
+      "id": "freeform-vs-slot-strict",
+      "title": "Freeform vs. Slot-Strict Modes",
+      "summary": "Switch between advisory freeform whole-page synthesis and strict contract.json-enforced slot compilation—validated by 21 automated Node.js checks.",
+      "tags": ["freeform", "slot-strict", "security"],
+      "year": 2026,
+      "status": "shipped",
+      "link": "https://github.com/alexon-v8/jit-genui",
+      "highlights": [
+        "Split-chunk SSE parsing with fence unwrapping (streamer.js)",
+        "Advisory warnings vs. strict contract repair/fallback (validator.js)",
+        "21 pre-deployment checks via node dev/tests/runner.mjs"
       ]
     }
   ],
   "deepDive": {
-    "title": "Why & How JIT-genUI Works",
+    "title": "Why & How JIT-genUI v2 Works",
     "subtitle": "Architecture Note",
-    "summary": "From 4-file beginner quickstart to sandboxed, contract-validated multi-agent UI.",
+    "summary": "From instant <15KB cover to streaming AI synthesis, Vibe Lab comparison, and Pin as Fallback.",
     "paragraphs": [
-      "Traditional web apps ship heavy framework bundles and wait on remote APIs before painting anything meaningful. JIT-genUI flips the loading order into three layers: an instant <15 KB cover.html shell, a vanilla ES2022 deterministic runtime, and a sandboxed iframe stage.",
-      "The cover paints in under 50 ms. Once the runtime boots, it evaluates hardware and save-data budgets, hashes the visitor context and raw slice with SHA-256, and checks IndexedDB before compiling slots.",
-      "Every slot passes through two-layer defense: HTML escaping and sanitization in sandbox.js, followed by per-slot contract verification in validator.js. Interactive elements emit allowlisted data-tool events over a narrow postMessage bridge."
+      "Traditional web apps ship heavy framework bundles and wait on remote APIs before painting anything meaningful. JIT-genUI v2 flips the loading order into three layers: an instant <15 KB cover.html shell, an AI-first vanilla ES2022 runtime, and a sandboxed iframe stage.",
+      "Once the runtime boots, you can stay on deterministic offline synthesis or connect in one click to Hugging Face WebGPU, Ollama / LM Studio (with OLLAMA_ORIGINS=*), BYOK endpoints, or local disk weights. URL parameters like ?model=, ?endpoint=, ?synthesisMode=, ?vibe=, and ?temperature= make every configuration shareable.",
+      "Every streamed chunk passes through defense-in-depth: fence unwrapping and split-chunk SSE decoding in streamer.js, HTML/CSS/URL sanitization in sandbox.js, and advisory or strict validation in validator.js. Pin any winning Vibe Lab roll as a static fallback.html before exporting a CRC-32 verified ZIP."
     ],
     "principles": [
       "Zero build steps, zero runtime dependencies",
-      "Instant <15KB visual shell with seamless cross-fade",
-      "Defense-in-depth: escape, sanitize, validate, isolate",
-      "Progressive complexity: 4-file mode to multi-agent"
+      "Freeform creativity with advisory checks or strict slot contracts",
+      "Defense-in-depth: sanitize, validate, isolate with CSP nonces",
+      "One-click Roll A vs. Roll B comparison and Pin as Fallback"
     ]
   },
   "links": [
