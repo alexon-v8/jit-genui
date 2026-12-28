@@ -1,10 +1,12 @@
 {
-  "id": "local-deterministic-default",
-  "provider": "local-deterministic",
-  "label": "Offline Deterministic Compiler",
-  "modelType": "deterministic",
-  "weightPaths": [],
-  "webllmRuntimeUrl": "",
-  "transformersRuntimeUrl": "",
-  "notes": "Zero-download offline fallback configuration. Replace or add sibling configs under /dev/AIs/ to wire local weights, WebLLM, Transformers.js, or remote OpenAI-compatible endpoints."
+  "id": "Qwen2.5-0.5B-Instruct-q4f16_1-MLC",
+  "provider": "huggingface",
+  "label": "Qwen2.5 0.5B Instruct (q4f16 WebGPU)",
+  "modelType": "webllm",
+  "hfRepo": "mlc-ai/Qwen2.5-0.5B-Instruct-q4f16_1-MLC",
+  "modelUrl": "https://huggingface.co/mlc-ai/Qwen2.5-0.5B-Instruct-q4f16_1-MLC",
+  "modelLibUrl": "https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_48/Qwen2-0.5B-Instruct-q4f16_1-ctx4k_cs1k-webgpu.wasm",
+  "webllmRuntimeUrl": "https://esm.run/@mlc-ai/web-llm@0.2.79",
+  "estimatedDownloadMB": 390,
+  "notes": "Real tiny fast browser-runnable WebGPU model (~390 MB one-time download, cached after first visit). Loaded strictly on demand via dynamic import() when WebGPU is available; swap anytime via HUD or ?model=."
 }

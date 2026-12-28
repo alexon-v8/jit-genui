@@ -61,7 +61,7 @@ await check('security', 'CSP nonce locks connect-src none + crypto/vm smoke', ()
 
 await check('security', 'Secret-leak scan across /seed/ and /dev/ (no sk-, AIza, ghp_, hf_)', () => {
   const regexes = sec.secretPatterns.map((p) => ({ n: p.name, r: new RegExp(p.regex) }));
-  for (const dir of ['seed', 'dev/agents', 'dev/specs', 'dev/AIs']) {
+  for (const dir of ['seed', 'dev/agents', 'dev/specs', 'dev/AIs', 'dev/proxy']) {
     for (const file of walk(path.join(ROOT, dir))) {
       const txt = fs.readFileSync(file, 'utf8');
       for (const { n, r } of regexes) assert(!r.test(txt), `Secret leak (${n}) in ${path.relative(ROOT, file)}`);

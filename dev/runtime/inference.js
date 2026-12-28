@@ -101,31 +101,56 @@ export function createInferenceEngine({ defaultAiConfig = null, providerConfig =
    if (mode === 'huggingface') {
     const ref = parseHuggingFaceRef(override?.hfRef || providerConfig.hfRepo || defaultAiConfig?.hfRepo);
     if (!ref.valid) return { ok: false, modeState: 'no-ai', html: '', error: 'Invalid Hugging Face repo ID or URL.' };
-    const runtimeUrl = override?.runtimeUrl || defaultAiConfig?.webllmRuntimeUrl || defaultAiConfig?.transformersRuntimeUrl || '';
-    if (!runtimeUrl) {
-     const err = `WebGPU runtime module URL required to load ${ref.repoId} in browser (or use Local LLM / BYOK).`;
+    if (typeof globalThis.navigator === 'undefined' || !globalThis.navigator.gpu) {
+     const err = 'WebGPU is unavailable in this browser. Connect an API key, Ollama/LM Studio, or view raw model.html.';
      telemetry = { ...telemetry, modeState: 'no-ai', provider: 'huggingface', modelId: ref.repoId, lastError: err };
      return { ok: false, modeState: 'no-ai', html: '', error: err };
     }
+    const runtimeUrl = override?.runtimeUrl || defaultAiConfig?.webllmRuntimeUrl || defaultAiConfig?.transformersRuntimeUrl || '';
+    if (!runtimeUrl) {
+     const err = `WebGPU runtime module URL required to load ${ref.repoId} in browser.`;
+     telemetry = { ...telemetry, modeState: 'no-ai', provider: 'huggingface', modelId: ref.repoId, lastError: err };
+     return { ok: false, modeState: 'no-ai', html: '', error: err };
+    }
+    const webId = modelId || defaultAiConfig?.id || ref.repoId;
     try {
-     onProgress?.(10, `Loading ${ref.repoId}…`);
-     const mod = await import(/* @vite-ignore */ runtimeUrl);
-     activeHandle = mod;
-     if (typeof mod?.streamHtml !== 'function' && typeof mod?.generate !== 'function') throw new Error('Runtime module must export streamHtml() or generate()');
-     const cs = createCallbackStream({ signal, onTelemetry: (t) => { telemetry = { ...telemetry, ...t, modeState: 'ai-live', provider: 'huggingface', modelId: ref.repoId }; onToken?.(t); } });
+     onProgress?.(2, `Loading ${webId}… (cached after first visit)`);
+     const mod = activeHandle?.__rtUrl === runtimeUrl ? activeHandle.mod : await import(/* @vite-ignore */ runtimeUrl);
+     const cs = createCallbackStream({ signal, onTelemetry: (t) => { telemetry = { ...telemetry, ...t, modeState: 'ai-live', provider: 'huggingface', modelId: webId }; onToken?.(t); } });
      const run = (async () => {
-      if (typeof mod.streamHtml === 'function') await mod.streamHtml({ modelId: ref.repoId, messages: prompt.messages, temperature, onToken: (d) => cs.push(d), onProgress });
-      else cs.push(await mod.generate({ modelId: ref.repoId, messages: prompt.messages, temperature, onProgress }));
+      if (typeof mod?.CreateMLCEngine === 'function') {
+       let engine = activeHandle?.engine;
+       if (!engine || activeHandle?.webId !== webId) {
+        const initProgressCallback = (p) => onProgress?.(Math.max(0, Math.min(100, Math.round((Number(p?.progress) || 0) * 100))), p?.text || `Loading ${webId}…`);
+        const appConfig = defaultAiConfig?.modelLibUrl ? { model_list: [{ model: ref.url, model_id: webId, model_lib: defaultAiConfig.modelLibUrl }] } : undefined;
+        engine = await mod.CreateMLCEngine(webId, { initProgressCallback, ...(appConfig ? { appConfig } : {}) });
+        activeHandle = { __rtUrl: runtimeUrl, mod, engine, webId };
+       }
+       const stream = await engine.chat.completions.create({ messages: prompt.messages, temperature, stream: true });
+       for await (const part of stream) {
+        if (signal?.aborted) break;
+        const d = part?.choices?.[0]?.delta?.content || '';
+        if (d) cs.push(d);
+       }
+      } else if (typeof mod?.streamHtml === 'function') {
+       activeHandle = { __rtUrl: runtimeUrl, mod, webId };
+       await mod.streamHtml({ modelId: ref.repoId, messages: prompt.messages, temperature, onToken: (d) => cs.push(d), onProgress });
+      } else if (typeof mod?.generate === 'function') {
+       activeHandle = { __rtUrl: runtimeUrl, mod, webId };
+       cs.push(await mod.generate({ modelId: ref.repoId, messages: prompt.messages, temperature, onProgress }));
+      } else {
+       throw new Error('Runtime module must export CreateMLCEngine(), streamHtml(), or generate()');
+      }
       cs.end();
      })().catch((e) => cs.abort(e));
      let html = '';
      for await (const chunk of cs.iterate()) html = chunk.cleaned || html;
      await run;
      if (!html) throw new Error('WebGPU model returned empty HTML');
-     return { ok: true, modeState: 'ai-live', provider: 'huggingface', modelId: ref.repoId, html, tokens: telemetry.tokens, elapsedMs: telemetry.elapsedMs, tokensPerSec: telemetry.tokensPerSec };
+     return { ok: true, modeState: 'ai-live', provider: 'huggingface', modelId: webId, html, tokens: telemetry.tokens, elapsedMs: telemetry.elapsedMs, tokensPerSec: telemetry.tokensPerSec };
     } catch (e) {
      const err = sanitizeModelId(e?.message || 'WebGPU load failed');
-     telemetry = { ...telemetry, modeState: 'no-ai', provider: 'huggingface', modelId: ref.repoId, lastError: err };
+     telemetry = { ...telemetry, modeState: 'no-ai', provider: 'huggingface', modelId: webId, lastError: err };
      return { ok: false, modeState: 'no-ai', html: '', error: err };
     }
    }

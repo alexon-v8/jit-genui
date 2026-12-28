@@ -67,6 +67,21 @@ export async function boot({ stageEl, coverHost, hudRoot } = {}) {
  let mounted = null, lastHtml = '', activeCtrl = null, hud = null;
  let vibePrompt = '', temperature = Number(provider?.temperature) || 0.7;
  const setCoverText = (id, text) => { const el = cover?.querySelector(`#${id}`); if (el) el.textContent = text; };
+ const setCoverPill = (text, cls = '') => {
+  setCoverText('cv-status', text);
+  const pill = cover?.querySelector('#cv-pill');
+  if (pill) pill.className = `cv-pill${cls ? ` ${cls}` : ''}`;
+ };
+ const setCoverProgress = (pct, label = '') => {
+  const wrap = cover?.querySelector('#cv-prog');
+  if (wrap) wrap.hidden = pct == null;
+  if (pct == null) return;
+  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+  const fill = cover?.querySelector('#cv-fill');
+  if (fill) fill.style.width = `${clamped}%`;
+  setCoverText('cv-pct', `${clamped}%`);
+  if (label) setCoverText('cv-prog-label', label);
+ };
  const showStage = () => { if (cover) cover.hidden = true; stage.classList.add('is-ready'); };
  const showCover = () => { if (cover) cover.hidden = false; stage.classList.remove('is-ready'); };
  const mountHtml = (html, title = meta?.title || 'JIT-genUI') => {
@@ -75,7 +90,8 @@ export async function boot({ stageEl, coverHost, hudRoot } = {}) {
   showStage();
  };
  const ticker = throttleStreamCallback((info) => {
-  setCoverText('cv-status', 'STREAMING');
+  setCoverPill('STREAMING LIVE AI', 'live');
+  setCoverProgress(100, 'Streaming HTML + CSS…');
   setCoverText('cv-tok', `${info.tokens} tok · ${info.tokensPerSec} tok/s · ${info.elapsedMs} ms`);
   if (info.cleaned) setCoverText('cv-preview', info.cleaned.replace(/\s+/g, ' ').slice(-80));
   hud?.update({ modeState: 'ai-live', ...info, provider: inference.getActiveConfig().mode, modelId: inference.getActiveConfig().modelId });
@@ -93,14 +109,16 @@ export async function boot({ stageEl, coverHost, hudRoot } = {}) {
   activeCtrl = new AbortController();
   flusher.reset();
   if (!inference.hasLiveAi()) {
-   setCoverText('cv-status', 'NO AI CONNECTED');
+   setCoverPill('NO AI CONNECTED', 'warn');
+   setCoverProgress(null);
    setCoverText('cv-preview', 'Connect an AI brain below to spin up a fresh page.');
    hud?.update({ modeState: 'no-ai', provider: 'none', modelId: '' });
    showCover();
    return;
   }
   showCover();
-  setCoverText('cv-status', 'CONNECTING AI');
+  setCoverPill('LOADING BUILT-IN AI');
+  setCoverProgress(2, `Initializing ${inference.getActiveConfig().modelId || 'AI'}…`);
   if (splitterCfg?.chunks?.length) {
    mountHtml(modelHtml || '<main></main>');
    const sched = createChunkScheduler({
@@ -108,7 +126,7 @@ export async function boot({ stageEl, coverHost, hudRoot } = {}) {
     onRunChunk: async (slot, { signal }) => {
      const def = splitterCfg.chunks.find((c) => (c.slot || c.id) === slot) || {};
      const slice = resolveRawRefs(def.rawRefs || [], { contentMd, data, assets });
-     const res = await orchestrator.run({ meta: meta || {}, contentMd: slice.markdown || contentMd, data: slice.dataSlice ?? data, assets, modelHtml, systemPrompt: promptMd, vibePrompt, temperature, slotName: slot, signal, onToken: ticker });
+     const res = await orchestrator.run({ meta: meta || {}, contentMd: slice.markdown || contentMd, data: slice.dataSlice ?? data, assets, modelHtml, systemPrompt: promptMd, vibePrompt, temperature, slotName: slot, signal, onToken: ticker, onProgress: setCoverProgress });
      if (res.ok) mounted?.updateSlot(slot, res.html, 'ready');
      else hud?.update({ modeState: 'no-ai', error: res.error, corsFix: res.corsFix });
     },
@@ -126,6 +144,7 @@ export async function boot({ stageEl, coverHost, hudRoot } = {}) {
    vibePrompt,
    temperature,
    signal: activeCtrl.signal,
+   onProgress: setCoverProgress,
    onToken: (info) => { ticker(info); if (info.cleaned) flusher.push(info.cleaned, info.delta); },
   });
   if (res.ok) {
@@ -133,7 +152,10 @@ export async function boot({ stageEl, coverHost, hudRoot } = {}) {
    lastHtml = res.html;
    hud?.update({ modeState: 'ai-live', provider: res.provider, modelId: res.modelId, tokens: res.tokens, tokensPerSec: res.tokensPerSec, elapsedMs: res.elapsedMs });
   } else {
-   setCoverText('cv-status', 'AI ERROR');
+   const isGpu = /webgpu/i.test(res.error || '');
+   setCoverPill(isGpu ? 'WEBGPU UNAVAILABLE' : 'AI LOAD FAILED', 'warn');
+   setCoverProgress(null);
+   setCoverText('cv-sub', isGpu ? 'Built-in WebGPU AI could not start in this browser. Swap to an API key / Ollama or view raw model.html.' : 'Built-in AI could not load. Swap providers via the HUD or view raw model.html.');
    setCoverText('cv-preview', res.error || 'Failed to connect.');
    hud?.update({ modeState: 'no-ai', error: res.error, corsFix: res.corsFix });
   }
@@ -143,11 +165,12 @@ export async function boot({ stageEl, coverHost, hudRoot } = {}) {
   e.preventDefault();
   mountHtml(modelHtml || '<main><h1>No model.html found</h1></main>', `${meta?.title || 'JIT-genUI'} (raw model.html)`);
  });
+ if (provider?.autoBootDefault === false && !q.modelId && !q.endpoint) inference.setOverride({ mode: 'no-ai' });
  hud = mountHud({
   rootEl: hudEl,
   initial: { modeState: inference.hasLiveAi() ? 'ai-live' : 'no-ai', provider: inference.getActiveConfig().mode, modelId: inference.getActiveConfig().modelId },
   onConnect: (cfg) => {
-   if (cfg.mode === 'default-ai' && defaultAi) inference.setOverride({ mode: 'huggingface', hfRef: defaultAi.hfRepo || '', runtimeUrl: defaultAi.webllmRuntimeUrl || '' });
+   if (cfg.mode === 'default-ai' && defaultAi) inference.setOverride({ mode: 'huggingface', hfRef: defaultAi.hfRepo || '', modelId: defaultAi.id || '', runtimeUrl: defaultAi.webllmRuntimeUrl || '' });
    else inference.setOverride(cfg);
    spin();
   },

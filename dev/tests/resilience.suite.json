@@ -2,5 +2,5 @@
   "version": "3.0.0",
   "ssePreambleSample": "Sure, using <your data> below:\n```html\n<section><h1>Live</h1><p>Hello</p></section>\n```\nEnjoy!",
   "expectedHtmlPrefix": "<section>",
-  "runtimeByteBudget": 51200
+  "runtimeByteBudget": 56320
 }

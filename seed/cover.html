@@ -1,12 +1,18 @@
 <style>
-  .cv{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 18% 0%,rgba(88,166,255,.12),transparent 42%),#0a0c10;color:#eef2f9;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif}
-  .cv-card{width:min(620px,100%);padding:32px;border-radius:18px;background:#11141b;border:1px solid #262c38;box-shadow:0 24px 64px rgba(0,0,0,.5)}
-  .cv-pill{display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.08em;color:#fbbf24;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.35)}
-  .cv-dot{width:7px;height:7px;border-radius:50%;background:#fbbf24}
+  .cv{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at 18% 0%,rgba(88,166,255,.14),transparent 42%),#0a0c10;color:#eef2f9;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif}
+  .cv-card{width:min(620px,100%);padding:30px;border-radius:18px;background:#11141b;border:1px solid #262c38;box-shadow:0 24px 64px rgba(0,0,0,.5)}
+  .cv-pill{display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.08em;color:#58a6ff;background:rgba(88,166,255,.12);border:1px solid rgba(88,166,255,.35)}
+  .cv-pill.warn{color:#fbbf24;background:rgba(251,191,36,.12);border-color:rgba(251,191,36,.35)}
+  .cv-pill.live{color:#34d399;background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.35)}
+  .cv-dot{width:7px;height:7px;border-radius:50%;background:currentColor}
   .cv-card h1{margin:16px 0 8px;font-size:clamp(1.8rem,4vw,2.6rem);letter-spacing:-.03em}
-  .cv-card p{margin:0 0 18px;color:#8b949e;line-height:1.6;font-size:14.5px}
+  .cv-card p{margin:0 0 16px;color:#8b949e;line-height:1.55;font-size:14px}
+  .cv-prog{margin:0 0 12px}
+  .cv-prog-head{display:flex;justify-content:space-between;font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:#c9d1d9;margin-bottom:6px}
+  .cv-bar{height:6px;border-radius:999px;background:#21262d;overflow:hidden}
+  .cv-fill{height:100%;width:0%;background:linear-gradient(90deg,#58a6ff,#34d399);transition:width .2s ease}
   .cv-tok{font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#58a6ff;margin:0 0 8px;min-height:16px}
-  .cv-pre{font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#c9d1d9;background:#0d1117;border:1px solid #21262d;border-radius:10px;padding:12px;min-height:48px;margin:0 0 20px;word-break:break-word}
+  .cv-pre{font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#c9d1d9;background:#0d1117;border:1px solid #21262d;border-radius:10px;padding:12px;min-height:48px;margin:0 0 18px;word-break:break-word}
   .cv-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
   .cv-btn{padding:10px 18px;border-radius:999px;border:0;background:#58a6ff;color:#0d1117;font:600 13px/1 inherit;cursor:pointer}
   .cv-link{color:#8b949e;font-size:13px;text-decoration:underline;cursor:pointer;margin-left:4px}
@@ -14,13 +20,17 @@
 </style>
 <div class="cv">
   <div class="cv-card">
-    <span class="cv-pill"><i class="cv-dot"></i><span id="cv-status">NO AI CONNECTED</span></span>
+    <span class="cv-pill" id="cv-pill"><i class="cv-dot"></i><span id="cv-status">LOADING BUILT-IN AI</span></span>
     <h1>JIT-genUI</h1>
-    <p>Drop a tiny set of base files, connect any AI (Hugging Face WebGPU, local Ollama/LM Studio, BYOK API key, or disk weights), and let an agent invent a fresh webpage on every visit.</p>
+    <p id="cv-sub">Loading built-in AI… (cached after first visit). Swap anytime via the bottom-right HUD.</p>
+    <div class="cv-prog" id="cv-prog">
+      <div class="cv-prog-head"><span id="cv-prog-label">Checking WebGPU…</span><span id="cv-pct">0%</span></div>
+      <div class="cv-bar"><div class="cv-fill" id="cv-fill"></div></div>
+    </div>
     <div class="cv-tok" id="cv-tok"></div>
-    <div class="cv-pre" id="cv-preview">Connect an AI brain below to spin up a fresh page. Nothing is faked offline.</div>
+    <div class="cv-pre" id="cv-preview">Preparing live stream… nothing is faked offline.</div>
     <div class="cv-actions">
-      <button type="button" class="cv-btn" id="cv-connect">Connect an AI</button>
+      <button type="button" class="cv-btn" id="cv-connect">Switch / Connect AI</button>
       <a class="cv-link" id="cv-raw" href="./seed/model.html">View raw model.html</a>
       <a class="cv-link" href="./dev/studio/index.html">Open Studio</a>
     </div>
