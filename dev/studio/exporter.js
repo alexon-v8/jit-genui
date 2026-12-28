@@ -14,9 +14,7 @@ export const REQUIRED_RUNTIME_FILES = Object.freeze([
   'orchestrator.js',
   'sandbox.js',
   'splitter.js',
-  'store.js',
   'streamer.js',
-  'validator.js',
 ]);
 
 const CRC_TABLE = (() => {

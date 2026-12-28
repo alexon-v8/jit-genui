@@ -1,8 +1,5 @@
 {
-  "title": "JIT-genUI — Zero-Build, Local-First Generative UI Runtime",
-  "description": "Live interactive demo and homepage for JIT-genUI: instant <15KB cover, sandboxed CSP iframes, contract-validated slots, and progressive 4-file to multi-agent authoring.",
-  "author": "JIT-genUI",
-  "version": "1.0.0",
-  "license": "MIT",
-  "defaultTheme": "light"
+  "title": "JIT-genUI",
+  "description": "Drop a small set of base files, connect any AI, and spin up fresh, unique HTML/CSS on every visit.",
+  "goal": "Introduce visitors to JIT-genUI and clearly guide them to connect an AI brain, open /dev/studio/, or run locally with node dev/serve.mjs."
 }

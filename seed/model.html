@@ -1,48 +1,23 @@
-<div class="shell" data-shell="jit-genui-home">
-  <header class="topbar" aria-label="Page sections">
-    <a class="brand" href="#hero">JIT-genUI</a>
-    <nav class="topbar-nav" aria-label="Sections">
-      <a href="#projects">Paths &amp; Features</a>
-      <a href="#deep-dive">How It Works</a>
-      <a href="#footer">Get Started</a>
-    </nav>
-    <div class="topbar-actions">
-      <span class="state-pill" aria-live="polite">
-        <span data-bind="theme">dark</span>
-      </span>
-      <button type="button" class="btn btn-ghost" data-tool="toggle_compact">Compact</button>
-      <button type="button" class="btn btn-ghost" data-tool="set_theme">Theme</button>
-    </div>
-  </header>
-
-  <main class="page">
-    <section id="hero" class="slot slot-hero" data-morph-slot="hero" aria-label="Introduction">
-      <p class="eyebrow">Static-First Generative UI Runtime</p>
-      <h1>JIT-genUI</h1>
-      <p class="lead">Ship portable Seed Bundles that compile lazily in the browser using local weights, Hugging Face WebGPU, BYOK streaming, or generative offline grammars.</p>
-    </section>
-
-    <section id="projects" class="slot slot-projects" data-morph-slot="projects" aria-label="Features and Authoring Paths">
-      <div class="section-head">
-        <h2>Features &amp; Authoring Paths</h2>
-        <span class="filter-indicator">Filter: <strong data-bind="activeFilter">all</strong></span>
-      </div>
-      <div class="filter-bar" role="group" aria-label="Filter features by category">
-        <button type="button" class="chip is-active" data-tool="filter_projects" data-tool-payload="all" data-filter="all">All</button>
-        <button type="button" class="chip" data-tool="filter_projects" data-tool-payload="quickstart" data-filter="quickstart">quickstart</button>
-        <button type="button" class="chip" data-tool="filter_projects" data-tool-payload="multi-agent" data-filter="multi-agent">multi-agent</button>
-        <button type="button" class="chip" data-tool="filter_projects" data-tool-payload="webgpu" data-filter="webgpu">webgpu</button>
-        <button type="button" class="chip" data-tool="filter_projects" data-tool-payload="security" data-filter="security">security</button>
-      </div>
-    </section>
-
-    <section id="deep-dive" class="slot slot-deep-dive" data-morph-slot="deep-dive" aria-label="How JIT-genUI Works">
-      <h2>Why &amp; How JIT-genUI Works</h2>
-      <p>Instant static cover shell, lazy chunk splitting, sandboxed CSP iframes, and zero backend servers.</p>
-    </section>
-  </main>
-
-  <footer id="footer" class="slot slot-footer" data-morph-slot="footer" aria-label="Links and resources">
-    <p>JIT-genUI — MIT Licensed · Zero Dependencies · Static-First.</p>
-  </footer>
-</div>
+<style>
+  main{max-width:860px;margin:0 auto;padding:48px 24px;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;color:#eef2f9;background:#0a0c10;line-height:1.65}
+  h1{font-size:clamp(2rem,5vw,3rem);letter-spacing:-.03em;margin:0 0 12px}
+  h2{margin:36px 0 10px;font-size:1.3rem;color:#58a6ff}
+  p,li{color:#b0b8c9}
+  code{background:#161b22;padding:2px 6px;border-radius:5px;font-family:ui-monospace,monospace;font-size:.9em}
+  a{color:#58a6ff}
+  .note{padding:12px 16px;border-radius:10px;background:#161b22;border:1px solid #30363d;margin-bottom:24px;font-size:13px;color:#fbbf24}
+</style>
+<main>
+  <div class="note">Honest raw <code>seed/model.html</code> fallback — connect an AI via the bottom-right HUD pill to spin up a fresh generated page.</div>
+  <h1>JIT-genUI</h1>
+  <p>Static-first, zero-dependency Just-in-Time Generative UI runtime. Ship a tiny Seed Bundle, connect any AI, and stream fresh, sandboxed HTML+CSS on every visit.</p>
+  <h2>Core Base Files</h2>
+  <ul>
+    <li><code>seed/seed.manifest.json</code> — local or remote HTTPS file map</li>
+    <li><code>seed/meta.json</code>, <code>seed/provider.json</code>, <code>seed/prompt.md</code></li>
+    <li><code>seed/raw/content.md</code>, <code>seed/raw/data.json</code>, <code>seed/raw/assets.json</code></li>
+    <li><code>seed/model.html</code> (loose inspiration &amp; honest fallback) + <code>seed/cover.html</code></li>
+  </ul>
+  <h2>Run Locally</h2>
+  <p><code>node dev/serve.mjs</code> → <a href="./dev/studio/index.html">Open Visual Studio</a> · <a href="https://github.com/alexon-v8/jit-genui">GitHub</a></p>
+</main>

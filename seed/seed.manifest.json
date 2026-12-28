@@ -1,32 +1,14 @@
 {
-  "name": "aarav-nair-portfolio",
-  "version": "1.0.0",
-  "description": "Local-first, zero-build developer portfolio Seed Bundle for JIT-genUI.",
-  "mode": "adaptive",
-  "entry": "../index.html",
+  "name": "jit-genui-home",
+  "version": "3.0.0",
+  "meta": "./meta.json",
   "provider": "./provider.json",
+  "prompt": "./prompt.md",
   "model": "./model.html",
+  "cover": "./cover.html",
   "raw": {
     "content": "./raw/content.md",
     "data": "./raw/data.json",
     "assets": "./raw/assets.json"
-  },
-  "controls": {
-    "cover": "./cover.html",
-    "fallback": "./fallback.html",
-    "tokens": "./tokens.css",
-    "meta": "./meta.json",
-    "contextSchema": "./context.schema.json",
-    "guardrails": "./guardrails.json",
-    "contract": "./contract.json",
-    "stateSchema": "./state.schema.json",
-    "budget": "./budget.json",
-    "i18n": "./i18n.json",
-    "hooks": "./hooks.js",
-    "tools": "./tools.json",
-    "splitter": "./splitter.json",
-    "components": "./components.json",
-    "examples": "./examples.json",
-    "variants": "./variants.json"
   }
 }
