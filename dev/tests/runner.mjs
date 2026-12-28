@@ -13,7 +13,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '../..');
 
 const { sanitizeHtml, sanitizeCss, sanitizeUrl, buildCspMeta, generateNonce } = await import(pathToFileURL(path.join(ROOT, 'dev/runtime/sandbox.js')).href);
-const { cleanStreamOutput, parseSseStream, createCallbackStream } = await import(pathToFileURL(path.join(ROOT, 'dev/runtime/streamer.js')).href);
+const { cleanStreamOutput, parseSseStream, createCallbackStream, hasVisibleBodyContent } = await import(pathToFileURL(path.join(ROOT, 'dev/runtime/streamer.js')).href);
 const { createInferenceEngine, pingLocalServer, parseHuggingFaceRef } = await import(pathToFileURL(path.join(ROOT, 'dev/runtime/inference.js')).href);
 const { buildZip, crc32, REQUIRED_RUNTIME_FILES } = await import(pathToFileURL(path.join(ROOT, 'dev/studio/exporter.js')).href);
 
@@ -114,6 +114,12 @@ await check('resilience', 'Local Ollama CORS/PNA error hint & honest No-AI state
   const out = await eng.generate({ contentMd: '# Hi' });
   assert(!out.ok && out.modeState === 'no-ai' && !out.html, 'Must never fake AI output when disconnected');
   assert(parseHuggingFaceRef('https://evil.test/a/b').valid === false, 'Untrusted HF host accepted');
+});
+
+await check('resilience', 'hasVisibleBodyContent() gates CSS-only streams and accepts real markup', () => {
+  assert(hasVisibleBodyContent('<head><style>body{background:#000;color:#fff}</style></head>') === false, 'CSS-only stream should return false');
+  assert(hasVisibleBodyContent('<section><h1>Hi</h1></section>') === false, 'Short fragment under 40 chars should return false');
+  assert(hasVisibleBodyContent('<section><h1>JIT-genUI Live</h1><p>Real AI-authored HTML streamed safely.</p></section>') === true, 'Visible block >=40 chars should return true');
 });
 
 // 3. Exporter ZIP & Runtime Size Budget

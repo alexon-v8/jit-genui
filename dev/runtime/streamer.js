@@ -4,8 +4,16 @@ export function estimateTokens(text) {
  const s = String(text ?? '').trim();
  return s ? Math.max(1, Math.ceil(s.length / 4)) : 0;
 }
+const VISIBLE_BLOCK_RE = /<\/(?:h1|h2|header|section|p|div)>/i;
 export function hasStructuralBoundary(delta) {
  return BOUNDARY_RE.test(String(delta ?? ''));
+}
+export function hasVisibleBodyContent(html, minChars = 40) {
+ const s = String(html ?? '');
+ if (!s) return false;
+ const body = s.replace(/<!--[\s\S]*?-->/g, '').replace(/<head\b[\s\S]*?<\/head>/gi, '').replace(/<style\b[\s\S]*?<\/style>/gi, '');
+ if (!VISIBLE_BLOCK_RE.test(body)) return false;
+ return body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().length >= minChars;
 }
 export function cleanStreamOutput(raw) {
  let s = String(raw ?? '').replace(/^\uFEFF/, '');

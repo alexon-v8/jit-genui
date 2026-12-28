@@ -92,8 +92,9 @@ export function sanitizeHtml(input) {
  out = out.replace(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi, (_, a, b) => `style="${sanitizeCss(a ?? b ?? '')}"`);
  return { html: out, stripped };
 }
-function buildBridge() {
+function buildBridge(nonce) {
  return `(function(){
+function emitPainted(){requestAnimationFrame(function(){requestAnimationFrame(function(){window.parent.postMessage({type:'jit-painted',nonce:'${nonce}'},'*');});});}
 window.addEventListener('message',function(e){
  if(e.source!==window.parent||!e.data||typeof e.data!=='object')return;
  if(e.data.type==='jit-freeform-update'){
@@ -101,6 +102,7 @@ window.addEventListener('message',function(e){
   if(st&&typeof e.data.css==='string')st.textContent=e.data.css;
   var root=document.getElementById('jit-freeform-root');
   if(root&&typeof e.data.html==='string')root.innerHTML=e.data.html;
+  emitPainted();
  }else if(e.data.type==='jit-slot-update'&&typeof e.data.slot==='string'){
   var els=document.querySelectorAll('[data-morph-slot]');
   for(var i=0;i<els.length;i++){
@@ -109,6 +111,7 @@ window.addEventListener('message',function(e){
     els[i].setAttribute('data-chunk-state',e.data.status||'ready');
    }
   }
+  emitPainted();
  }
 });
 if(typeof IntersectionObserver==='function'){
@@ -128,19 +131,21 @@ document.addEventListener('click',function(e){
  if(el){var s=el.getAttribute('data-morph-slot');if(s)window.parent.postMessage({type:'jit-chunk-interact',slot:s},'*');}
 });
 window.parent.postMessage({type:'jit-ready'},'*');
+emitPainted();
 })();`;
 }
-export function mountSandboxed(iframe, bodyHtml, { css = '', title = 'JIT-genUI', onReady, onChunkVisible, onChunkInteract, onSecurityReport } = {}) {
+export function mountSandboxed(iframe, bodyHtml, { css = '', title = 'JIT-genUI', onReady, onPainted, onChunkVisible, onChunkInteract, onSecurityReport } = {}) {
  cleanups.get(iframe)?.();
  iframe.setAttribute('sandbox', 'allow-scripts');
  const nonce = generateNonce();
  const safeBody = sanitizeHtml(bodyHtml);
  const safeCss = sanitizeCss(css);
  onSecurityReport?.(safeBody.stripped);
- iframe.srcdoc = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${buildCspMeta(nonce)}<title>${esc(title)}</title><style id="jit-freeform-style">${safeCss}</style></head><body><div id="jit-freeform-root">${safeBody.html}</div><script nonce="${nonce}">${buildBridge()}</script></body></html>`;
+ iframe.srcdoc = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${buildCspMeta(nonce)}<title>${esc(title)}</title><style id="jit-freeform-style">${safeCss}</style></head><body><div id="jit-freeform-root">${safeBody.html}</div><script nonce="${nonce}">${buildBridge(nonce)}</script></body></html>`;
  const onMsg = (e) => {
   if (e.source !== iframe.contentWindow || !e.data || typeof e.data !== 'object') return;
   if (e.data.type === 'jit-ready') onReady?.();
+  else if (e.data.type === 'jit-painted' && e.data.nonce === nonce) onPainted?.(nonce);
   else if (e.data.type === 'jit-chunk-visible' && e.data.slot) onChunkVisible?.(e.data.slot);
   else if (e.data.type === 'jit-chunk-interact' && e.data.slot) onChunkInteract?.(e.data.slot);
  };
