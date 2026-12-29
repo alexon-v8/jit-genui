@@ -1,4 +1,5 @@
 # JIT-genUI
+_Archived: local WebGPU inference proved too slow on everyday PCs_
 
 **A lean, static-first, zero-dependency AI-first polymorphic web runtime.**
 
